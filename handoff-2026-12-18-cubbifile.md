@@ -14,11 +14,12 @@ Fresh git repo (no remote yet). Local commits on `main`, nothing pushed:
 | `d84e60e` | Trust scan only inspects the SQL argument; runner reload deferred until unquiesced |
 | `a0aff99` | Test for quiesce refcount + deferred code reload |
 | `f587c0a` | Version/offline line moved from library header to Settings > About |
+| `9f52b2c` | Legacy Monofile app-export intake conversion (D115) |
 
-Current checks: `flutter analyze` clean, `flutter test` 163 passing,
+Current checks: `flutter analyze` clean, `flutter test` 166 passing,
 `flutter build apk --debug` builds. Version line restarted at `1.0.0+1`
-(`kHostVersion = '1.0.0'`). Spec: `spec/spec.md` revision 26, D113 records
-the rebrand, D114 records the hardening/drift alignment decisions.
+(`kHostVersion = '1.0.0'`). Spec: `spec/spec.md` revision 27, D113 records
+the rebrand, D114 the hardening/drift alignment, D115 the Monofile export intake converter.
 
 ## Fixed in this session
 
@@ -46,10 +47,16 @@ the rebrand, D114 records the hardening/drift alignment decisions.
   migrated copy.
 - Library header version/offline line removed; shown in Settings > About as
   `CubbiFile 1.0.0 · works fully offline`.
+- Legacy Monofile app exports now import (D115): old `Monofile-Builder`,
+  `monofile-manifest`, `monofile:data` block and `monofile.db`/Python module
+  references are normalized to CubbiFile on intake. Hinigaran Daily Weather
+  v1.0.4 was exported with data from the untouched Monofile app, shared to
+  CubbiFile, and installed with manifest, schema, saved snapshot data,
+  network declaration and live refresh working.
 
 ## Device state (TECNO KL6, adb serial `13283374B9002890`)
 
-- CubbiFile debug APK built from `f587c0a` is installed as
+- CubbiFile debug APK built from `9f52b2c` is installed as
   `com.jjjardev.cubbifile`, side by side with the old `com.jjjardev.monofile`
   install. **Never uninstall, clear data, or clean up the old app.**
 - App currently has test data from the device pass: Py Counter (Python app,
@@ -79,6 +86,10 @@ the rebrand, D114 records the hardening/drift alignment decisions.
   - Trust scan: safe parameterized app confirm sheet has no built-SQL warning.
   - Library no longer shows the version/offline line; Settings > About shows
     `CubbiFile 1.0.0 · works fully offline`.
+  - Monofile -> CubbiFile transfer: picked Hinigaran Daily Weather from old
+    Monofile, exported with data, shared to CubbiFile; converted confirm sheet
+    showed v1.0.4 + includes saved data + api.open-meteo.com; restored app ran
+    from saved snapshot and Refresh report fetched live weather (shots 86-93).
 - Evidence dir was wiped once by a server restart during the session, so
   receipts start at 15; host checks/tests are the receipts for earlier work.
 
