@@ -11,6 +11,7 @@ import 'package:flutter/services.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../dialog_owner.dart';
+import '../domain/legacy_import.dart';
 import '../encrypted_backup.dart';
 import '../export_block.dart';
 import '../step_row.dart';
@@ -537,6 +538,10 @@ class _LibraryScreenState extends State<LibraryScreen> {
 
   Future<void> _importText(String rawText, String source) async {
     if (_busy) return;
+    // App files exported from the old Monofile build carry its legacy
+    // markers/namespace; normalize them before the normal intake checks
+    // so the app (and any embedded data block) imports as CubbiFile.
+    rawText = normalizeLegacyMonofileImport(rawText);
     // Encrypted backup sniff BEFORE the busy dialog: unlock
     // first, then fall through with the plaintext export text so the
     // existing decode/confirm flow applies unchanged.

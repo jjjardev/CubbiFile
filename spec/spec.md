@@ -3,9 +3,9 @@
 | Field | Value |
 |---|---|
 | Artifact | Android/Flutter runner for single-file AI-generated apps (.html/.py/hybrid), offline, per-app SQLite |
-| Date | 2026-12-19 (revision 26; drafted 2026-12-12) |
-| Status | REVIEW (revision 26: D96 pending Oracle decision; D113 records the CubbiFile full-wipeout rebrand; D114 records post-rebrand hardening and drift alignment) |
-| Decisions | 114 (D1 to D114), 2 OPEN (D52 waived D68; D96 pending Oracle) |
+| Date | 2026-12-19 (revision 27; drafted 2026-12-12) |
+| Status | REVIEW (revision 27: D96 pending Oracle decision; D113 records the CubbiFile full-wipeout rebrand; D114 records post-rebrand hardening; D115 allows one-way import of old Monofile app files) |
+| Decisions | 115 (D1 to D115), 2 OPEN (D52 waived D68; D96 pending Oracle) |
 | Completeness at draft | 93% |
 | Skill version | 0.6.14 |
 | Author | Jessie James Jarder (jjjardev) |
@@ -306,6 +306,7 @@ Full entries live in `decisions.md`; this index is what reviewers quote when ann
 - D112 [DECIDED] Agent route authorized inside New HTML, New Python, and New Hybrid dialogs only (copy-paste remains the default route on every open): agent route forces QnA off, design picker stays on both routes, Python and hybrid candidates are not executed during checks and the result dialog says so. Improve, Convert, and Console Fix agent routes remain copy-paste until their own slices.
 - D113 [DECIDED] Full wipeout rebrand to CubbiFile in a new repository, superseding D107's EntireFile name choice: no legacy compatibility, new applicationId com.jjjardev.cubbifile, cubbifile-only markers and namespaces, version line restarts at 1.0.0; archive/ keeps pre-rebrand documents; clearance before public launch remains required (OQ-3).
 - D114 [DECIDED] Post-rebrand hardening and drift alignment: dialog ownership survives the exit animation; native intake queue, off-main-thread reads, and action-scoped open extras; ref-counted quiesce draining Python transactions; running WebView reloads on code change; journaled move-replace rollback and snapshot-metadata rollback journal; move format v2 authenticates plainSize and offloads KDF; backup AAD binds appName and createdAt; snapshot implements VACUUM INTO plus checkpoint fallback because sqflite has no Backup API binding; upgrade dry-run logs a schema diff; Improve, Convert, Console Fix, Optimize and Restyle agent routes ship under D108 to D112; 256 MB Python cap remains watchdog-only under OQ-4/D86.
+- D115 [DECIDED] One-way intake conversion for apps exported from the old Monofile build: legacy Monofile app markers and bridge references are normalized in memory to CubbiFile before normal intake validation, so exported apps (manifest, schema, permissions/network, embedded data, bridge calls) import and run; this narrowly amends D113 for exported app files only, and old installs, libraries, keys, backups and move bundles still do not migrate.
 
 ## 7. Acceptance Criteria
 
