@@ -17,8 +17,8 @@ const String kCommunityApiBase =
 /// Catalog pin (rev7): fetch by this ref instead of the mutable
 /// default branch. At release time, set it to the exact commit SHA
 /// of jjjardev/cubbifile-apps that was reviewed for that release
-/// (see RELEASE.md). Pinned for 1.6.0 to cubbifile-apps main at
-/// 2026-12-13 (content unchanged since); bump per release.
+/// (see RELEASE.md). Pinned to cubbifile-apps main at
+/// 2026-12-13 (content unchanged since); re-pin per release.
 const String kCommunityCatalogRef = '8ac4be8f93a8f2ec716617f7b85df2577bf94e79';
 const String kCommunityRawBase =
     'https://raw.githubusercontent.com/jjjardev/cubbifile-apps/$kCommunityCatalogRef/apps';

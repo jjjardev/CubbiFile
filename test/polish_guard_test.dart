@@ -52,6 +52,12 @@ void main() {
     ).readAsStringSync();
     expect(rules, contains('domain="root"'));
     expect(rules, contains('path="."'));
+    final legacyRules = File(
+      'android/app/src/main/res/xml/backup_rules.xml',
+    ).readAsStringSync();
+    expect(legacyRules, contains('domain="root"'));
+    expect(legacyRules, contains('path="app_flutter/cubbifile/"'));
+    expect(legacyRules, contains('path="cubbifile_agent_keys.xml"'));
     final manifest = File(
       'android/app/src/main/AndroidManifest.xml',
     ).readAsStringSync();

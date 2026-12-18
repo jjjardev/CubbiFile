@@ -63,18 +63,20 @@ never by blind symbol swap:
 - Permissions are already minimal: INTERNET, ACCESS_NETWORK_STATE,
   POST_NOTIFICATIONS. Any new permission needs a Play declaration reason.
 - Agent triggers (D108/D111): any build with create-with-AI enabled
-  needs the PLAY_POLICY_REVIEW.md re-run and the PRIVACY.md agent
+  needs the archive/PLAY_POLICY_REVIEW.md re-run and the PRIVACY.md agent
   disclosure before submission, and all public wording stays generic
   about providers with no default, live, or quality claim until the
   D111 gates close.
 - Personal-data apps that run downloaded code need the dynamic code
-  position re-checked (PLAY_POLICY_REVIEW.md) before the first submission.
+  position re-checked (archive/PLAY_POLICY_REVIEW.md) before the first
+  submission.
 
 ## 5. Scope and history rule
 
 Historical records stay as written: spec/decisions.md entries (their
 source suffix is structural and checked by the spec verifier),
-VERIFICATION.md receipts, CHANGELOG history, and the dated handoff.
+archive/VERIFICATION.md receipts, archive/CHANGELOG.md history, and
+the dated handoffs in archive/.
 Polish applies to live text: lib/ strings and comments, prompts, tests
 asserting live strings, README, the store listing, and new docs.
 New decision entries are written without em dashes from now on, in a form

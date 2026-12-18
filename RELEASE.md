@@ -9,7 +9,7 @@ published with `gh`. Never move a published tag, and never reuse a
 ## 1. Version bump
 
 - `pubspec.yaml`: `version: X.Y.Z+<build>`: bump build number on every
-  uploadable artifact (e.g. `1.0.1+2003` after `1.0.0+2002`).
+  uploadable artifact (e.g. `1.0.1+2` after `1.0.0+1`).
 - Catalog pin (rev7): set `kCommunityCatalogRef` in
   `lib/domain/community_catalog.dart` to the exact commit SHA of
   `jjjardev/cubbifile-apps` reviewed for this release, in the same
@@ -31,7 +31,7 @@ published with `gh`. Never move a published tag, and never reuse a
 flutter analyze
 flutter test
 # spec trio (from the CubbiFile repo root):
-bash /home/jjjarder/.agents/skills/the-artifact-method/scripts/verify-spec-outputs.sh spec
+bash $HOME/.agents/skills/the-artifact-method/scripts/verify-spec-outputs.sh spec
 # secret audit: confirm signing material is untracked/ignored
 git ls-files | grep -iE 'key\.properties|\.jks$|\.keystore$|passwords'   # expect nothing
 git check-ignore android/key.properties                                  # expect it listed
@@ -56,7 +56,9 @@ android-36, build-tools 36.1.0, NDK 28.2.13676358.
 ```sh
 $SDK/build-tools/36.1.0/apksigner verify --print-certs \
   build/app/outputs/flutter-apk/app-release.apk
-# Certificate SHA-256 must equal the established release fingerprint:
+# Certificate SHA-256 must equal the release fingerprint recorded at the
+# signing ceremony. The value below is inherited from the earlier release
+# line and must be confirmed or replaced before the first CubbiFile release:
 # 429af1978e328cf6126fdc3f87f35846d687dfe1c42b1ee7555ea6b855747473
 unzip -l build/app/outputs/bundle/release/app-release.aab | grep META-INF
 ```
@@ -73,7 +75,7 @@ cp build/app/outputs/bundle/release/app-release.aab /tmp/opencode/cubbifile-rele
 (cd /tmp/opencode/cubbifile-release-vX.Y.Z && sha256sum cubbifile-vX.Y.Z* > SHA256SUMS.txt)
 git push origin main && git push origin vX.Y.Z
 gh release create vX.Y.Z -R jjjardev/CubbiFile \
-  --title "CubbiFile X.Y.Z" --notes-file release-notes.md \
+  --title "CubbiFile X.Y.Z" --notes-file release-notes.md \  # write it for each release
   /tmp/opencode/cubbifile-release-vX.Y.Z/*
 ```
 
@@ -90,6 +92,6 @@ gh run list -R jjjardev/CubbiFile --limit 3    # CI green on main + tag
 
 Install the published APK on the test device (`adb install -r`) and
 smoke-test before announcing. Signing keystore + passwords live outside
-the repo (`~/.cubbifile-signing/`, plus the owner's offline backup);
-never commit them or add them to CI without a protected-environment
-decision.
+the repo (`~/.cubbifile-signing/` once the signing ceremony creates it,
+plus the owner's offline backup); never commit them or add them to CI
+without a protected-environment decision.

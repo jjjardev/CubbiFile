@@ -1,11 +1,10 @@
 # Changelog
 
 All notable changes to CubbiFile are recorded here. Pre-rebrand history
-lives in `archive/CHANGELOG.md`.
+lives in `archive/CHANGELOG.md`. Entries move out of Unreleased at tag time
+(RELEASE.md).
 
 ## [Unreleased]
-
-## [1.0.0] - 2026-12-18
 
 - First CubbiFile release in this repository: full identity rebrand
   (applicationId `com.jjjardev.cubbifile`, `cubbifile` storage and bridge

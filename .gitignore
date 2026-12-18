@@ -53,5 +53,7 @@ app.*.map.json
 **/key.properties
 key.properties
 upload-keystore.*
-.env*.local
+.env
+.env.*
+!.env.example
 android/build/

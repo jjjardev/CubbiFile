@@ -28,7 +28,7 @@ are deliberate and attributed, never silent.
 - Analyze: `flutter analyze`
 - Test: `flutter test`
 - Build: `flutter build apk --debug` · release: `flutter build apk --release` + AAB (see RELEASE.md)
-- Run/lint/format: `format: `dart format .` · run: `flutter run``
+- Format: `dart format .` · Run: `flutter run`
 
 ## Workflow expectations
 
@@ -60,12 +60,13 @@ are deliberate and attributed, never silent.
 - Web: `webtap.py` (needs `pip install playwright` — tested with
   playwright==1.64.0 — and `playwright install chromium`)
 - These live in the installed skill folder, not this repo. Resolve the path
-  (e.g. `.agents/skills/the-artifact-method/scripts/`) and use it here:
-  `python3 /home/jjjarder/.agents/skills/the-artifact-method/scripts/uitap.py` / `python3 /home/jjjarder/.agents/skills/the-artifact-method/scripts/webtap.py`; `/home/jjjarder/.agents/skills/the-artifact-method` is that same skill folder.
+  (e.g. `.agents/skills/the-artifact-method/scripts/` when the skill is
+  vendored into the project) and use it here:
+  `python3 $HOME/.agents/skills/the-artifact-method/scripts/uitap.py` / `python3 $HOME/.agents/skills/the-artifact-method/scripts/webtap.py`; `$HOME/.agents/skills/the-artifact-method` is that same skill folder.
 - Load the skill's references before the matching stage:
-  `/home/jjjarder/.agents/skills/the-artifact-method/references/scribe-protocol.md` before Stage 0/1 work,
-  `/home/jjjarder/.agents/skills/the-artifact-method/references/target-bridge.md` before Stage 6b/7
-  (device/browser) work. Paths in them are relative to `/home/jjjarder/.agents/skills/the-artifact-method`.
+  `$HOME/.agents/skills/the-artifact-method/references/scribe-protocol.md` before Stage 0/1 work,
+  `$HOME/.agents/skills/the-artifact-method/references/target-bridge.md` before Stage 6b/7
+  (device/browser) work. Paths in them are relative to `$HOME/.agents/skills/the-artifact-method`.
 - Confirm()-gated submits need `webtap.py --dialog accept` (or a flow
   step's `"dialog": "accept"`, that step only); dialogs are auto-dismissed
   otherwise. Never commit `"dialog": "accept"` in `.webtap.json`.

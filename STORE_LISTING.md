@@ -1,16 +1,15 @@
 # Play store listing drafts (D106 polish round, lens 10)
 
 Status: drafts only. Production launch is gated on CubbiFile
-trademark clearance (D107, OQ-3), the Data safety form plus a live
+trademark clearance (OQ-3, D113), the Data safety form plus a live
 privacy policy URL (PRIVACY.md), the dynamic-code declaration quoting
-PLAY_POLICY_REVIEW.md, and, if the agent ships in the submitted build,
-the Play policy re-run and Data safety update for provider-bound
-payloads and keys (D108, D111). Closed testing may use these drafts.
-All listing text below carries zero em dashes and no superlative
-without evidence. The CubbiFile title in these drafts is pre-rename
-placeholder text and changes only with the D107 launch-gate rename.
+the Play policy review (archive/PLAY_POLICY_REVIEW.md), and, if the
+agent ships in the submitted build, the Play policy re-run and Data
+safety update for provider-bound payloads and keys (D108, D111).
+Closed testing may use these drafts. All listing text below carries
+zero em dashes and no superlative without evidence.
 
-## Title (29 of 30 characters)
+## Title (30 of 30 characters)
 
 ```text
 CubbiFile: single-file AI apps
@@ -53,7 +52,7 @@ CubbiFile is open source under the Apache-2.0 license.
 
 ## Release notes draft (redo at the actual version bump)
 
-For the first Play upload of the 1.5.0 code (333 of 500 characters):
+For the first Play upload of the current code (333 of 500 characters):
 
 ```text
 First Play release. Run single-file HTML, Python, and hybrid apps offline, each in its own private database. Use CubbiFile Builder prompts with any AI, open example apps from the linked collection, and check upgrades on a copy before you apply them. Python tools now show embedded help, and the library adds grid view and pinned apps.

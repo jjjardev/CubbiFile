@@ -51,7 +51,7 @@ const _pages = [
   _Page(
     Icons.history,
     'Examples, updates, and backups',
-    'Try an example app. Example apps live in the CubbiFile Apps collection at github.com/jjjarder/cubbifile-apps. Download a file there once, then share it into CubbiFile, open it here, or paste it in. The app then runs offline. Update an app safely. When a newer file arrives, CubbiFile explains what will change before it updates your app. It first keeps a safety copy, so you can roll back if needed. Keep a backup. Use Export with data or Export encrypted backup in the menu beside an app to save a backup file. Keep that file somewhere safe.',
+    'Try an example app. Example apps live in the CubbiFile Apps collection at github.com/jjjardev/cubbifile-apps. Download a file there once, then share it into CubbiFile, open it here, or paste it in. The app then runs offline. Update an app safely. When a newer file arrives, CubbiFile explains what will change before it updates your app. It first keeps a safety copy, so you can roll back if needed. Keep a backup. Use Export with data or Export encrypted backup in the menu beside an app to save a backup file. Keep that file somewhere safe.',
   ),
 ];
 

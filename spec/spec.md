@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | Artifact | Android/Flutter runner for single-file AI-generated apps (.html/.py/hybrid), offline, per-app SQLite |
-| Date | 2026-12-12 |
+| Date | 2026-12-18 (revision 25; drafted 2026-12-12) |
 | Status | REVIEW (revision 25: D96 pending Oracle decision; D113 records the CubbiFile full-wipeout rebrand in a new repository) |
 | Decisions | 113 (D1 to D113), 2 OPEN (D52 waived D68; D96 pending Oracle) |
 | Completeness at draft | 93% |
@@ -345,7 +345,7 @@ Full entries live in `decisions.md`; this index is what reviewers quote when ann
 
 ## 10. Open Questions
 
-- OQ-3 (D52/D107): CubbiFile clearance (USPTO/EUIPO/WIPO, Play/GitHub/domain checks, common-law web use) is pending, and no fallback name is recorded if CubbiFile does not clear. It blocks production launch under the CubbiFile name, not closed testing or the Stage 2 build. The 2026-12-15 check covered a different candidate name only (NAME_RESEARCH.md in the Monofile repository); CubbiFile domains, GitHub handle, Play, and trademark checks have NOT been run yet. The launch gate in section 3.41 applies to CubbiFile at rename execution.
+- OQ-3 (D52/D113): CubbiFile clearance (USPTO/EUIPO/WIPO, Play/GitHub/domain checks, common-law web use) is pending, and no fallback name is recorded if CubbiFile does not clear. It blocks production launch under the CubbiFile name, not closed testing or the Stage 2 build. The 2026-12-15 research covered different candidate names only (archive/NAME_RESEARCH.md, archive/TRADEMARK_RESEARCH.md); CubbiFile domains, GitHub handle, Play, and trademark checks have NOT been run yet. The launch gate in section 3.41 applies to CubbiFile now that the rename is executed (D113).
 - OQ-4 (D96): Restate §§3.4–3.8/§5 sandbox MUSTs as outcome requirements with the D86 equivalence (unique per-app origin + interception + token-validated handler; Safe Browsing pinned on for plugin 6.1.5; 256 MB cap watchdog-enforced; js-module probe S8-13 pending). Explicit Oracle acceptance of the relaxed MUSTs is required before re-freezing those clauses at the next frozen revision.
 
 ---
