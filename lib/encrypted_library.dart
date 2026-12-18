@@ -5,6 +5,7 @@ import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 import 'package:encrypt/encrypt.dart';
+import 'package:flutter/foundation.dart' show compute;
 
 import 'encrypted_backup.dart';
 import 'models.dart';
@@ -26,9 +27,10 @@ import 'storage.dart';
 ///   line 1: JSON header {magic, version, bundleUuid, createdAt,
 ///           salt b64, iterations, chunkSize, plainSize}
 ///   frames: [4B big-endian cipher len][12B nonce][ciphertext+tag]
-/// Each chunk AAD binds magic, bundle uuid, chunk index, and the
-/// SHA-256 of the previous frame (nonce plus ciphertext), so chunk
-/// reorder, splice, and truncation fail authentication. Wrong
+/// Each chunk AAD binds magic, format version, bundle uuid, chunk
+/// size, plainSize, chunk index, and the SHA-256 of the previous frame
+/// (nonce plus ciphertext), so header tampering (including plainSize),
+/// chunk reorder, splice, and truncation fail authentication. Wrong
 /// password and tampering both surface as BakAuthException (D101).
 ///
 /// Plaintext layout:
@@ -37,7 +39,7 @@ import 'storage.dart';
 /// SHA-256 hashes, verified at apply time before any install.
 
 const String kLibMagic = 'cubbifile-lib';
-const int kLibVersion = 1;
+const int kLibVersion = 2;
 const int kLibChunkSize = 1048576;
 const int _copyBuffer = 65536;
 
@@ -312,8 +314,21 @@ Future<Uint8List> _readN(RandomAccessFile raf, int n) async {
   return buf.takeBytes();
 }
 
-Uint8List _chunkAad(String bundleUuid, int index, String prevHash) =>
-    Uint8List.fromList(utf8.encode('$kLibMagic|$bundleUuid|$index|$prevHash'));
+Uint8List _chunkAad({
+  required String bundleUuid,
+  required int chunkSize,
+  required int plainSize,
+  required int index,
+  required String prevHash,
+}) => Uint8List.fromList(
+  utf8.encode(
+    '$kLibMagic|$kLibVersion|$bundleUuid|$chunkSize|$plainSize|$index|$prevHash',
+  ),
+);
+
+/// PBKDF2 off the UI isolate: move files allow up to 2M iterations.
+Uint8List _deriveMoveKey((String, Uint8List, int) args) =>
+    pbkdf2Sha256(utf8.encode(args.$1), args.$2, args.$3);
 
 /// Builds an encrypted move file at [output] from [apps] (all apps
 /// when null). Memory stays bounded: snapshot files are streamed
@@ -419,7 +434,7 @@ Future<int> createLibraryBundle(
         'plainSize': plainSize,
       }),
     );
-    final key = pbkdf2Sha256(utf8.encode(password), salt, iterations);
+    final key = await compute(_deriveMoveKey, (password, salt, iterations));
     try {
       final encrypter = Encrypter(AES(Key(key), mode: AESMode.gcm));
       final out = await output.open(mode: FileMode.write);
@@ -440,7 +455,13 @@ Future<int> createLibraryBundle(
                 .encryptBytes(
                   chunk,
                   iv: IV(nonce),
-                  associatedData: _chunkAad(bundleUuid, index, prevHash),
+                  associatedData: _chunkAad(
+                    bundleUuid: bundleUuid,
+                    chunkSize: kLibChunkSize,
+                    plainSize: plainSize,
+                    index: index,
+                    prevHash: prevHash,
+                  ),
                 )
                 .bytes;
             final lenBytes = ByteData(4)..setUint32(0, cipher.length);
@@ -534,7 +555,7 @@ Future<File> decryptLibraryBundle(
     await raf.setPosition(nl + 1);
     await stagingDir.create(recursive: true);
     final plainFile = File('${stagingDir.path}/plain.bin');
-    final key = pbkdf2Sha256(utf8.encode(password), salt, iterations);
+    final key = await compute(_deriveMoveKey, (password, salt, iterations));
     try {
       final encrypter = Encrypter(AES(Key(key), mode: AESMode.gcm));
       final out = await plainFile.open(mode: FileMode.write);
@@ -562,7 +583,13 @@ Future<File> decryptLibraryBundle(
             plain = encrypter.decryptBytes(
               Encrypted(cipher),
               iv: IV(nonce),
-              associatedData: _chunkAad(bundleUuid, index, prevHash),
+              associatedData: _chunkAad(
+                bundleUuid: bundleUuid,
+                chunkSize: chunkSize,
+                plainSize: plainSize,
+                index: index,
+                prevHash: prevHash,
+              ),
             );
           } catch (_) {
             throw const BakAuthException(
@@ -717,22 +744,62 @@ Future<(int, List<String>)> applyLibraryMove(
           throw StateError('destination app vanished during move');
         }
         final target = dest;
+        final preVersion = target.version;
+        final preSchema = target.schemaVersion;
+        final preManifestId = target.manifestId;
+        final preFormat = target.format;
+        final preHash = target.contentHash;
         await store.quiesceApp(target.uuid);
         try {
           // 'preupgrade' keeps the snapshot reachable from the rollback
           // UI; the install is verified before the swap, and the code is
           // written only after it succeeds.
-          await store.takeSnapshot(target, 'preupgrade');
-          await store.installFreshDb(target, parsed, dbBytes, e.schemaVersion);
-          await store.writeCodeAtomically(target, code);
-          target.version = parsed?.version ?? e.version;
-          target.format = e.format;
-          target.manifestId = parsed?.id ?? e.manifestId;
-          target.contentHash = e.codeSha256;
+          final snap = await store.takeSnapshot(target, 'preupgrade');
+          await store.writeUpgradeIntent(target, snap.path);
+          try {
+            await store.installFreshDb(
+              target,
+              parsed,
+              dbBytes,
+              e.schemaVersion,
+            );
+            await store.writeCodeAtomically(target, code);
+            target.version = parsed?.version ?? e.version;
+            target.format = e.format;
+            target.manifestId = parsed?.id ?? e.manifestId;
+            target.contentHash = e.codeSha256;
+            await store.save();
+            await store.clearUpgradeIntent(target);
+          } catch (_) {
+            // Swap failed partway: restore the snapshot and pre-op
+            // metadata in-session; if this also fails the journal stays
+            // for next-launch reconcile.
+            try {
+              await store.closeDb(target.uuid);
+              await store.replaceDbFile(snap, target);
+              final companion = File(
+                snap.path.replaceAll(RegExp(r'\.db$'), '.html'),
+              );
+              if (await companion.exists()) {
+                await store.writeCodeAtomically(
+                  target,
+                  await companion.readAsString(),
+                );
+              }
+              target
+                ..version = preVersion
+                ..schemaVersion = preSchema
+                ..manifestId = preManifestId
+                ..format = preFormat
+                ..contentHash = preHash;
+              await store.save();
+              await store.clearUpgradeIntent(target);
+            } catch (_) {}
+            rethrow;
+          }
         } finally {
           store.unquiesceApp(target.uuid);
         }
-        await store.save();
         try {
           await store.recordCurrentState(
             target,

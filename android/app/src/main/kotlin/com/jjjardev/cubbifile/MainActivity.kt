@@ -12,6 +12,7 @@ import android.content.pm.ShortcutManager
 import android.graphics.drawable.Icon
 import android.net.Uri
 import android.os.Build
+import android.os.Bundle
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
@@ -22,14 +23,16 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodChannel
 import java.security.KeyStore
+import java.util.concurrent.Executors
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 class MainActivity : FlutterActivity() {
-    private var pendingText: String? = null
-    private var pendingSource: String = "shared"
-    private var pendingTooLarge = false
+    private val pendingPayloads = ArrayDeque<Map<String, String?>>()
+    private var pendingPayloadChars = 0L
+    private val intakeExecutor = Executors.newSingleThreadExecutor()
+    private var recreated = false
     private var eventSink: EventChannel.EventSink? = null
     // Held MethodChannel results while an OS permission prompt is up;
     // completed from onRequestPermissionsResult (Stage-0 fix: the old
@@ -40,8 +43,14 @@ class MainActivity : FlutterActivity() {
     private var pendingNotifyBody: String = ""
     private var pendingNotifyUuid: String? = null
     private var pendingNotifyAppName: String = ""
-    private var pendingOpenUuid: String? = null
     private val channelsCreated = mutableSetOf<String>()
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        // A recreated activity carries the original launch Intent again;
+        // do not replay an intake payload that was already consumed.
+        recreated = savedInstanceState != null
+        super.onCreate(savedInstanceState)
+    }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -100,17 +109,21 @@ class MainActivity : FlutterActivity() {
                         result.success(false)
                     }
                 } else if (call.method == "takePayload") {
-                    val text = pendingText
-                    val source = pendingSource
-                    val openUuid = pendingOpenUuid
-                    pendingText = null
-                    pendingOpenUuid = null
-                    if (pendingTooLarge) {
-                        pendingTooLarge = false
-                        result.success(mapOf("text" to "", "source" to "__error_too_large__", "openUuid" to openUuid))
+                    val next = if (pendingPayloads.isEmpty()) {
+                        null
                     } else {
-                        result.success(mapOf("text" to text, "source" to source, "openUuid" to openUuid))
+                        val p = pendingPayloads.removeFirst()
+                        val t = (p["text"]?.length ?: 0).toLong()
+                        pendingPayloadChars = (pendingPayloadChars - t).coerceAtLeast(0)
+                        p
                     }
+                    result.success(
+                        next ?: mapOf(
+                            "text" to null,
+                            "source" to null,
+                            "openUuid" to null
+                        )
+                    )
                 } else {
                     result.notImplemented()
                 }
@@ -119,13 +132,45 @@ class MainActivity : FlutterActivity() {
             .setStreamHandler(object : EventChannel.StreamHandler {
                 override fun onListen(arguments: Any?, events: EventChannel.EventSink?) {
                     eventSink = events
+                    // Anything queued before Dart subscribed goes out now.
+                    drainPendingToSink()
                 }
 
                 override fun onCancel(arguments: Any?) {
                     eventSink = null
                 }
             })
-        handleIntent(intent)
+        if (!recreated) handleIntent(intent)
+    }
+
+    private fun enqueuePayload(payload: Map<String, String?>) {
+        val textLen = (payload["text"]?.length ?: 0).toLong()
+        if (pendingPayloadChars + textLen > MAX_PENDING_CHARS) {
+            val err = mapOf<String, String?>(
+                "text" to "",
+                "source" to "__error_too_large__"
+            )
+            val sink = eventSink
+            if (sink != null) {
+                sink.success(err)
+            } else {
+                pendingPayloads.addLast(err)
+            }
+            return
+        }
+        pendingPayloadChars += textLen
+        pendingPayloads.addLast(payload)
+        drainPendingToSink()
+    }
+
+    private fun drainPendingToSink() {
+        val sink = eventSink ?: return
+        while (pendingPayloads.isNotEmpty()) {
+            val p = pendingPayloads.removeFirst()
+            val textLen = (p["text"]?.length ?: 0).toLong()
+            pendingPayloadChars = (pendingPayloadChars - textLen).coerceAtLeast(0)
+            sink.success(p)
+        }
     }
 
     // Agent API keys at rest (D110, security audit dsD): AES-GCM
@@ -268,11 +313,10 @@ class MainActivity : FlutterActivity() {
     // notification taps). singleTop delivery lands in onNewIntent.
     private fun openAppIntent(uuid: String?): Intent {
         val intent = Intent(this, MainActivity::class.java).apply {
-            action = Intent.ACTION_VIEW
+            action = OPEN_APP_ACTION
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
             if (!uuid.isNullOrBlank()) {
                 putExtra("cubbifile_app_uuid", uuid)
-                putExtra("cubbifile_action", "open")
             }
         }
         return intent
@@ -357,24 +401,6 @@ class MainActivity : FlutterActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         handleIntent(intent)
-        // Shortcut and notification taps: deliver at once, but keep the
-        // payload for the resume poll when Dart is not listening yet.
-        val openUuid = pendingOpenUuid
-        if (openUuid != null) {
-            val sink = eventSink
-            if (sink != null) {
-                sink.success(mapOf("text" to "", "source" to "__open_app__", "openUuid" to openUuid))
-                pendingOpenUuid = null
-            }
-            return
-        }
-        // Deliver live intents to Dart immediately (not only on resume poll).
-        val text = pendingText
-        val sink = eventSink
-        if (text != null && sink != null) {
-            sink.success(mapOf("text" to text, "source" to pendingSource))
-            pendingText = null
-        }
     }
 
     override fun onDestroy() {
@@ -384,18 +410,24 @@ class MainActivity : FlutterActivity() {
         pendingRequestResult = null
         pendingNotifyResult?.success(false)
         pendingNotifyResult = null
+        intakeExecutor.shutdown()
         super.onDestroy()
     }
 
     private fun handleIntent(intent: Intent?) {
         if (intent == null) return
-        val openUuid = intent.getStringExtra("cubbifile_app_uuid")
-        if (!openUuid.isNullOrBlank()) {
-            pendingOpenUuid = openUuid
-            return
-        }
         try {
             when (intent.action) {
+                OPEN_APP_ACTION -> {
+                    // Only our own shortcut/notification intents carry the
+                    // open-app extra; ignore it on shares/views from others.
+                    val openUuid = intent.getStringExtra("cubbifile_app_uuid")
+                    if (!openUuid.isNullOrBlank() && UUID_RE.matches(openUuid)) {
+                        enqueuePayload(
+                            mapOf("text" to null, "source" to null, "openUuid" to openUuid)
+                        )
+                    }
+                }
                 Intent.ACTION_SEND -> {
                     // Stream wins over text (device-verified): share
                     // sheets routinely attach a caption EXTRA_TEXT
@@ -409,15 +441,14 @@ class MainActivity : FlutterActivity() {
                     }
                     val text = intent.getStringExtra(Intent.EXTRA_TEXT)
                     if (!text.isNullOrBlank()) {
-                        pendingText = text
-                        pendingSource = "shared text"
-                        return
+                        enqueuePayload(mapOf("text" to text, "source" to "shared text"))
                     }
                 }
                 Intent.ACTION_SEND_MULTIPLE -> {
                     val streams = intent.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM)
-                    val first = streams?.firstOrNull()
-                    if (first != null) readUri(first, "shared file")
+                    streams?.forEach { uri ->
+                        readUri(uri, "shared file")
+                    }
                 }
                 Intent.ACTION_VIEW -> {
                     val data = intent.data
@@ -452,40 +483,46 @@ class MainActivity : FlutterActivity() {
         // must never be readable through intake. The system picker covers
         // local files on the Dart side.
         if (uri.scheme != "content") return
-        try {
-            val text = contentResolver.openInputStream(uri)?.use { input ->
-                input.readBounded(MAX_INTAKE_BYTES).toString(Charsets.UTF_8)
-            }
-            if (!text.isNullOrBlank()) {
-                pendingText = text
-                pendingSource = source
-            }
-        } catch (e: IllegalArgumentException) {
-            // Overflow is surfaced, never silent (Stage-1 F1): the Dart
-            // side shows a plain-language too-large dialog.
-            if (e.message == "intake too large") {
-                // Deliver once: a live event must not leave the flag
-                // set, or the next resume poll reports a false
-                // too-large error.
-                val sink = eventSink
-                if (sink != null) {
-                    sink.success(mapOf("text" to "", "source" to "__error_too_large__"))
-                } else {
-                    pendingTooLarge = true
+        // Reads can be up to 32 MB: never do them on the main thread.
+        intakeExecutor.execute {
+            try {
+                val text = contentResolver.openInputStream(uri)?.use { input ->
+                    input.readBounded(MAX_INTAKE_BYTES).toString(Charsets.UTF_8)
                 }
+                if (!text.isNullOrBlank()) {
+                    runOnUiThread {
+                        enqueuePayload(mapOf("text" to text, "source" to source))
+                    }
+                }
+            } catch (e: IllegalArgumentException) {
+                // Overflow is surfaced, never silent (Stage-1 F1): the Dart
+                // side shows a plain-language too-large dialog.
+                if (e.message == "intake too large") {
+                    runOnUiThread {
+                        enqueuePayload(
+                            mapOf("text" to "", "source" to "__error_too_large__")
+                        )
+                    }
+                }
+            } catch (_: Exception) {
+                // Unreadable payloads are dropped.
             }
-        } catch (_: Exception) {
-            // Unreadable payloads are dropped.
         }
     }
 
     companion object {
         private const val CHANNEL = "com.jjjardev.cubbifile/intake"
         private const val EVENTS_CHANNEL = "com.jjjardev.cubbifile/intake/events"
+        private const val OPEN_APP_ACTION = "com.jjjardev.cubbifile.action.OPEN_APP"
+        private val UUID_RE = Regex(
+            "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+        )
         // Unified 32 MB intake cap across picker/paste/share (Stage-1
         // F1) so export-with-data files re-import at real sizes while
         // the read stays bounded during streaming.
         private const val MAX_INTAKE_BYTES = 33_554_432
+        // Bound queued-but-unconsumed intake text (2 max-size payloads).
+        private const val MAX_PENDING_CHARS = 67_108_864L
         private const val REQ_PERMISSION = 4211
         private const val REQ_NOTIFY = 4212
     }

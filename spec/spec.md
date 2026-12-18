@@ -3,9 +3,9 @@
 | Field | Value |
 |---|---|
 | Artifact | Android/Flutter runner for single-file AI-generated apps (.html/.py/hybrid), offline, per-app SQLite |
-| Date | 2026-12-18 (revision 25; drafted 2026-12-12) |
-| Status | REVIEW (revision 25: D96 pending Oracle decision; D113 records the CubbiFile full-wipeout rebrand in a new repository) |
-| Decisions | 113 (D1 to D113), 2 OPEN (D52 waived D68; D96 pending Oracle) |
+| Date | 2026-12-19 (revision 26; drafted 2026-12-12) |
+| Status | REVIEW (revision 26: D96 pending Oracle decision; D113 records the CubbiFile full-wipeout rebrand; D114 records post-rebrand hardening and drift alignment) |
+| Decisions | 114 (D1 to D114), 2 OPEN (D52 waived D68; D96 pending Oracle) |
 | Completeness at draft | 93% |
 | Skill version | 0.6.14 |
 | Author | Jessie James Jarder (jjjardev) |
@@ -75,7 +75,7 @@ The host-assigned UUID is the authoritative identity, stored host-side; a manife
 
 Each app owns exactly one private SQLite database file inside host-private storage, unreachable by other CubbiFile apps. (D4)
 
-Snapshots MUST prefer SQLite's online Backup API; `VACUUM INTO` MAY be used only when SQLite >= 3.27 is feature-detected, otherwise checkpoint-and-close copy is used. The host MUST never raw-copy a live WAL-mode database file as a snapshot, MUST serialize all access through one writer connection, and MUST retain the last 5 snapshots or 90 days (whichever prunes first), never pruning the newest pre-upgrade snapshot. (D7) (D27) (D60) (D64)
+Snapshots MUST prefer SQLite's online Backup API; `VACUUM INTO` MAY be used only when SQLite >= 3.27 is feature-detected, otherwise checkpoint-and-close copy is used. Because the sqflite binding exposes no online Backup API, the feature-detected `VACUUM INTO` plus checkpoint-and-close fallback is the conforming implementation (D114). The host MUST never raw-copy a live WAL-mode database file as a snapshot, MUST serialize all access through one writer connection, and MUST retain the last 5 snapshots or 90 days (whichever prunes first), never pruning the newest pre-upgrade snapshot. (D7) (D27) (D60) (D64) (D114)
 
 A file without a manifest still runs with no permissions and simple storage; absence of a manifest MUST NOT be a hard error. (D3) (D22)
 
@@ -109,7 +109,7 @@ Hybrid detection follows the canonical form: an HTML file embedding a Python scr
 3.15. User API keys MUST live in the Android Keystore, MUST never be exported, and MUST never be placed inside app files; the post-MVP secrets proxy MUST use opaque handles so plaintext keys never enter app JS/Python memory. (D12) (D31)
 
 ### 3.5 Safe upgrades
-3.16. On upgrade the host MUST quiesce bridge writes, snapshot the database, dry-run the declared migrations on the copy inside a transaction, then pass both `integrity_check` and `foreign_key_check` plus a schema diff before resuming writes and applying anything. (D7) (D27) (D60)
+3.16. On upgrade the host MUST quiesce bridge writes, snapshot the database, dry-run the declared migrations on the copy inside a transaction, then pass both `integrity_check` and `foreign_key_check` plus a schema diff before resuming writes and applying anything. (D7) (D27) (D60) (D114)
 3.17. The host MUST show a plain-language summary of schema changes before applying an upgrade, and MUST keep at least the pre-upgrade snapshot for one-tap rollback. (D7) (D45)
 3.18. A failed migration MUST be all-or-nothing: the migrated copy is discarded and the old app version and database remain runnable and untouched. (D34)
 
@@ -305,6 +305,7 @@ Full entries live in `decisions.md`; this index is what reviewers quote when ann
 - D111 [DECIDED] D110 qualification plus configurable API configuration: thinking toggle and effort, max tokens (256 to 65536, default 8192), reply timeout (60 to 600, default 180), and custom URL persist as one non-secret snapshot; presets carry only base URL and default model; temperature not exposed; custom endpoint keys stay session-only.
 - D112 [DECIDED] Agent route authorized inside New HTML, New Python, and New Hybrid dialogs only (copy-paste remains the default route on every open): agent route forces QnA off, design picker stays on both routes, Python and hybrid candidates are not executed during checks and the result dialog says so. Improve, Convert, and Console Fix agent routes remain copy-paste until their own slices.
 - D113 [DECIDED] Full wipeout rebrand to CubbiFile in a new repository, superseding D107's EntireFile name choice: no legacy compatibility, new applicationId com.jjjardev.cubbifile, cubbifile-only markers and namespaces, version line restarts at 1.0.0; archive/ keeps pre-rebrand documents; clearance before public launch remains required (OQ-3).
+- D114 [DECIDED] Post-rebrand hardening and drift alignment: dialog ownership survives the exit animation; native intake queue, off-main-thread reads, and action-scoped open extras; ref-counted quiesce draining Python transactions; running WebView reloads on code change; journaled move-replace rollback and snapshot-metadata rollback journal; move format v2 authenticates plainSize and offloads KDF; backup AAD binds appName and createdAt; snapshot implements VACUUM INTO plus checkpoint fallback because sqflite has no Backup API binding; upgrade dry-run logs a schema diff; Improve, Convert, Console Fix, Optimize and Restyle agent routes ship under D108 to D112; 256 MB Python cap remains watchdog-only under OQ-4/D86.
 
 ## 7. Acceptance Criteria
 

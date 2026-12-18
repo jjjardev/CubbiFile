@@ -19,7 +19,8 @@ import 'package:flutter/foundation.dart' show compute;
 ///
 /// KDF is hand-rolled PBKDF2-HMAC-SHA256 (NOT encrypt's Key.stretch,
 /// which is PBKDF2-HMAC-SHA1 at 100 iterations). AAD binds
-/// magic|version|algo|iterations|salt|nonce so header tampering
+/// magic|version|algo|iterations|salt|nonce|appName|createdAt so
+/// header tampering (including the displayed app name and date)
 /// fails authentication. Wrong password and tampered ciphertext are
 /// indistinguishable under GCM: both surface as BakAuthException.
 
@@ -73,9 +74,12 @@ Uint8List _aad({
   required int iterations,
   required String saltB64,
   required String nonceB64,
+  required String appName,
+  required String createdAtIso,
 }) => Uint8List.fromList(
   utf8.encode(
-    '$kBakMagic|$version|PBKDF2-HMAC-SHA256|$iterations|$saltB64|$nonceB64',
+    '$kBakMagic|$version|PBKDF2-HMAC-SHA256|$iterations|$saltB64|$nonceB64'
+    '|$appName|$createdAtIso',
   ),
 );
 
@@ -131,6 +135,9 @@ Uint8List backupToBytes({
   final nonceB = nonce ?? _secureRandomBytes(kBakNonceBytes);
   final saltB64 = base64Encode(saltB);
   final nonceB64 = base64Encode(nonceB);
+  final createdAtIso = (createdAt ?? DateTime.now().toUtc())
+      .toUtc()
+      .toIso8601String();
   final key = _pbkdf2Sha256(utf8.encode(password), saltB, iterations);
   try {
     final encrypter = Encrypter(AES(Key(key), mode: AESMode.gcm));
@@ -142,6 +149,8 @@ Uint8List backupToBytes({
         iterations: iterations,
         saltB64: saltB64,
         nonceB64: nonceB64,
+        appName: appName,
+        createdAtIso: createdAtIso,
       ),
     );
     return utf8.encode(
@@ -149,7 +158,7 @@ Uint8List backupToBytes({
         'magic': kBakMagic,
         'version': kBakVersion,
         'appName': appName,
-        'createdAt': (createdAt ?? DateTime.now().toUtc()).toIso8601String(),
+        'createdAt': createdAtIso,
         'kdf': {
           'algo': 'PBKDF2-HMAC-SHA256',
           'salt': saltB64,
@@ -247,6 +256,8 @@ String restoreFromBytes(Uint8List envelopeBytes, {required String password}) {
         iterations: env.iterations,
         saltB64: base64Encode(env.salt),
         nonceB64: base64Encode(env.nonce),
+        appName: env.appName,
+        createdAtIso: env.createdAt.toUtc().toIso8601String(),
       ),
     );
   } catch (_) {

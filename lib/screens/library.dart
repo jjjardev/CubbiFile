@@ -1626,17 +1626,30 @@ class _LibraryScreenState extends State<LibraryScreen> {
     final rbPreManifestId = meta.manifestId;
     final rbPreFormat = meta.format;
     try {
+      // Snapshot companion is the state we are rolling to: its metadata
+      // must be what a crash reconcile stamps onto the restored files
+      // (using pre-rollback meta here left new version numbers on old
+      // code after a kill mid-restore).
+      final companionCode = await companion.readAsString();
+      final restoredManifest = parseManifest(companionCode);
       await store.quiesceApp(meta.uuid); // drains in-flight bridge work
       // Same intent journal as upgrades: a kill mid-restore
       // reconciles to this exact snapshot on next launch.
-      await store.writeUpgradeIntent(meta, snap.path);
+      await store.writeUpgradeIntent(
+        meta,
+        snap.path,
+        metaOverride: {
+          'version': restoredManifest?.version ?? meta.version,
+          'schemaVersion': store.snapshotSchema(snap),
+          'manifestId': restoredManifest?.id ?? meta.manifestId,
+          'format': detectFormat(companionCode).name,
+        },
+      );
       await store.closeDb(meta.uuid);
       await store.replaceDbFile(snap, meta);
       // Restore code + metadata from the snapshot companion,
       // code via temp+rename so a kill cannot truncate the live file.
-      final companionCode = await companion.readAsString();
       await store.writeCodeAtomically(meta, companionCode);
-      final restoredManifest = parseManifest(companionCode);
       meta
         ..schemaVersion = store.snapshotSchema(snap)
         ..version = restoredManifest?.version ?? meta.version

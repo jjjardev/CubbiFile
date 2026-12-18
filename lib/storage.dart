@@ -29,12 +29,14 @@ enum UpgradeStage { snapshot, dryRun, applying }
 class UpgradeApplyResult {
   final UpgradeApplyStatus status;
   final List<String> problems;
+  final List<String> schemaDiff;
   final String? snapshotPath;
   final bool swapped;
   final Object? error;
   const UpgradeApplyResult({
     required this.status,
     this.problems = const [],
+    this.schemaDiff = const [],
     this.snapshotPath,
     this.swapped = false,
     this.error,
@@ -165,12 +167,29 @@ class CubbiFileStore {
   final List<AppMeta> apps = [];
   final Map<String, Database> _openDbs = {};
   final Set<String> _kvReady = {};
-  final Set<String> _quiesced = {};
+  // Ref-counted: nested quiesce (e.g. a restore inside a move apply)
+  // must not let the inner unquiesce re-open the bridge early.
+  final Map<String, int> _quiesced = {};
+  final Map<String, List<Future<void> Function()>> _quiesceListeners = {};
+  final Map<String, ValueNotifier<int>> _codeRevisions = {};
 
   /// True while an upgrade/rollback for [uuid] is in flight: bridge
   /// calls are refused so snapshots/dry-runs see a quiesced database
   /// (D60 single-writer across screens).
-  bool isQuiesced(String uuid) => _quiesced.contains(uuid);
+  bool isQuiesced(String uuid) => _quiesced.containsKey(uuid);
+
+  /// Registered by a live runner for [uuid] so it can roll back an open
+  /// Python transaction before the database is snapshotted/swapped.
+  void addQuiesceListener(String uuid, Future<void> Function() cb) =>
+      (_quiesceListeners[uuid] ??= []).add(cb);
+  void removeQuiesceListener(String uuid, Future<void> Function() cb) =>
+      _quiesceListeners[uuid]?.remove(cb);
+
+  /// Bumped whenever an app's code file changes so a runner that is
+  /// still mounted reloads the new version instead of serving stale
+  /// HTML from memory.
+  ValueNotifier<int> codeRevision(String uuid) =>
+      _codeRevisions.putIfAbsent(uuid, () => ValueNotifier<int>(0));
 
   /// In-flight bridge DB operations per app, incremented synchronously
   /// in the bridge handler BEFORE work is enqueued (runner
@@ -199,7 +218,20 @@ class CubbiFileStore {
   /// on timeout the upgrade proceeds but logs: the queued jobs
   /// themselves re-check quiesce at execution and abort).
   Future<void> quiesceApp(String uuid) async {
-    _quiesced.add(uuid);
+    final depth = (_quiesced[uuid] ?? 0) + 1;
+    _quiesced[uuid] = depth;
+    if (depth == 1) {
+      // Let live runners close open Python transactions before we wait
+      // on in-flight bridge work or touch the database files.
+      final listeners = List.of(_quiesceListeners[uuid] ?? const []);
+      for (final cb in listeners) {
+        try {
+          await cb().timeout(const Duration(seconds: 5));
+        } catch (e) {
+          debugPrint('cubbifile: quiesce listener failed: $e');
+        }
+      }
+    }
     final sw = Stopwatch()..start();
     while (bridgeInflightCount(uuid) > 0) {
       if (sw.elapsed > const Duration(seconds: 30)) {
@@ -213,7 +245,14 @@ class CubbiFileStore {
     }
   }
 
-  void unquiesceApp(String uuid) => _quiesced.remove(uuid);
+  void unquiesceApp(String uuid) {
+    final n = (_quiesced[uuid] ?? 1) - 1;
+    if (n <= 0) {
+      _quiesced.remove(uuid);
+    } else {
+      _quiesced[uuid] = n;
+    }
+  }
 
   /// Per-app mutex serializing open/close of the cached connection so
   /// a rapid close→reopen cannot hand back a closing handle.
@@ -1094,6 +1133,7 @@ class CubbiFileStore {
     File? migratedCopy;
     var swapped = false;
     String? snapshotPath;
+    var schemaDiff = const <String>[];
     try {
       onStage?.call(UpgradeStage.snapshot);
       await quiesceApp(meta.uuid);
@@ -1114,6 +1154,14 @@ class CubbiFileStore {
             snapshotPath: snapshotPath,
           );
         }
+        // Schema diff between the live snapshot and the migrated copy,
+        // computed before any live write (spec 3.16).
+        final beforeShape = await schemaShapeOfFile(snapshot);
+        final afterShape = await schemaShapeOfFile(migratedCopy);
+        schemaDiff = diffSchemaShapes(beforeShape, afterShape);
+        debugPrint(
+          'cubbifile schema diff: ${schemaDiff.isEmpty ? 'no structural change' : schemaDiff.join('; ')}',
+        );
       }
       onStage?.call(UpgradeStage.applying);
       await writeUpgradeIntent(meta, snapshot.path);
@@ -1150,6 +1198,7 @@ class CubbiFileStore {
       }
       return UpgradeApplyResult(
         status: UpgradeApplyStatus.applied,
+        schemaDiff: schemaDiff,
         snapshotPath: snapshotPath,
         swapped: true,
       );
@@ -1188,6 +1237,7 @@ class CubbiFileStore {
         status: restored
             ? UpgradeApplyStatus.failedRestored
             : UpgradeApplyStatus.failedInterrupted,
+        schemaDiff: schemaDiff,
         snapshotPath: snapshotPath,
         swapped: swapped,
         error: e,
@@ -1203,6 +1253,59 @@ class CubbiFileStore {
         }
       }
     }
+  }
+
+  /// Table -> column-shape signature of a standalone database copy,
+  /// used for the pre-apply schema diff (spec 3.16).
+  Future<Map<String, Set<String>>> schemaShapeOfFile(File file) async {
+    final db = await openDatabase(file.path, readOnly: true);
+    try {
+      final tables = await db.rawQuery(
+        "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name <> '_cubbifile_kv' ORDER BY name",
+      );
+      final out = <String, Set<String>>{};
+      for (final t in tables) {
+        final name = t['name'].toString();
+        final cols = await db.rawQuery('PRAGMA table_xinfo("$name")');
+        out[name] = cols
+            .map(
+              (c) =>
+                  '${c['name']}:${c['type'] ?? ''}:${(c['notnull'] as num?)?.toInt() ?? 0}:${(c['pk'] as num?)?.toInt() ?? 0}',
+            )
+            .toSet();
+      }
+      return out;
+    } finally {
+      await db.close();
+    }
+  }
+
+  static List<String> diffSchemaShapes(
+    Map<String, Set<String>> before,
+    Map<String, Set<String>> after,
+  ) {
+    final out = <String>[];
+    for (final t in after.keys) {
+      if (!before.containsKey(t)) out.add('added table $t');
+    }
+    for (final t in before.keys) {
+      if (!after.containsKey(t)) out.add('removed table $t');
+    }
+    for (final t in before.keys) {
+      final b = before[t]!;
+      final a = after[t];
+      if (a == null) continue;
+      String colName(String sig) => sig.split(':').first;
+      final added = a.difference(b).map(colName).toList()..sort();
+      final removed = b.difference(a).map(colName).toList()..sort();
+      if (added.isNotEmpty) {
+        out.add('$t: added column(s) ${added.join(', ')}');
+      }
+      if (removed.isNotEmpty) {
+        out.add('$t: changed or removed column(s) ${removed.join(', ')}');
+      }
+    }
+    return out;
   }
 
   /// Row counts per user table plus the host kv count, read from a
@@ -1610,8 +1713,11 @@ class CubbiFileStore {
 
   /// Atomically (and durably) replace an app's code file: the single
   /// code-swap primitive for upgrade, rollback and reconcile.
-  Future<void> writeCodeAtomically(AppMeta a, String code) =>
-      _writeFileAtomic(codeFile(a), code);
+  Future<void> writeCodeAtomically(AppMeta a, String code) async {
+    await _writeFileAtomic(codeFile(a), code);
+    final rev = _codeRevisions[a.uuid];
+    if (rev != null) rev.value++;
+  }
 
   /// Atomic, durable file write: temp file + flush (fsync-class sync
   /// to media) + rename. Plain writeAsString can leave a truncated or
@@ -2097,6 +2203,7 @@ class CubbiFileStore {
     String kind = 'upgrade',
     Map<String, dynamic>? target,
     Map<String, dynamic>? targetMeta,
+    Map<String, dynamic>? metaOverride,
     String? prevHeadId,
   }) async {
     // Record the pre-swap metadata: reconcile restores these exact
@@ -2113,12 +2220,14 @@ class CubbiFileStore {
         'prevHeadId': prevHeadId,
         'target': ?target,
         'targetMeta': ?targetMeta,
-        'meta': {
-          'version': a.version,
-          'schemaVersion': a.schemaVersion,
-          'manifestId': a.manifestId,
-          'format': a.format,
-        },
+        'meta':
+            metaOverride ??
+            {
+              'version': a.version,
+              'schemaVersion': a.schemaVersion,
+              'manifestId': a.manifestId,
+              'format': a.format,
+            },
       }),
     );
   }
@@ -2188,7 +2297,9 @@ class CubbiFileStore {
             }
             done = true;
             reconciled = true;
-            debugPrint('cubbifile: completed interrupted restore for ${a.uuid}');
+            debugPrint(
+              'cubbifile: completed interrupted restore for ${a.uuid}',
+            );
             try {
               final nodes = await loadHistory(a);
               final exists = nodes.any(
@@ -2256,7 +2367,9 @@ class CubbiFileStore {
           }
           done = true;
           reconciled = true;
-          debugPrint('cubbifile: rolled back interrupted upgrade for ${a.uuid}');
+          debugPrint(
+            'cubbifile: rolled back interrupted upgrade for ${a.uuid}',
+          );
         }
       } catch (e) {
         debugPrint('cubbifile: upgrade-intent reconcile failed: $e');

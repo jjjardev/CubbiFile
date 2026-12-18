@@ -105,12 +105,52 @@ class _RunnerScreenState extends State<RunnerScreen>
 
   AppMeta get app => widget.app;
 
+  late final Future<void> Function() _quiesceListener;
+  ValueNotifier<int>? _codeRevision;
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     widget.store.closeDb(app.uuid); // runner opens fresh; harmless if closed
+    // Roll back an open Python transaction before the database is
+    // snapshotted/swapped by an upgrade or rollback.
+    _quiesceListener = _onStoreQuiesce;
+    widget.store.addQuiesceListener(app.uuid, _quiesceListener);
+    // Reload the page if this app's code is upgraded/rolled back while
+    // the runner stays mounted underneath an intake dialog.
+    _codeRevision = widget.store.codeRevision(app.uuid);
+    _codeRevision!.addListener(_onCodeChanged);
     _prepare();
+  }
+
+  Future<void> _onStoreQuiesce() async {
+    if (_pyTxn != null) {
+      await _pyRollback();
+      _log('open Python transaction rolled back for app update');
+    }
+  }
+
+  void _onCodeChanged() {
+    unawaited(_reloadCode());
+  }
+
+  Future<void> _reloadCode() async {
+    if (_disposed) return;
+    try {
+      final code = await widget.store.codeFile(app).readAsString();
+      final clean = app.format == 'html' || app.format == 'hybrid'
+          ? sanitizeHtmlDocument(stripExportBlock(code))
+          : stripExportBlock(code);
+      _manifest = parseManifest(clean);
+      _servedHtml = _buildServed(clean);
+      if (!mounted) return;
+      setState(() {});
+      _controller?.reload();
+      _log('App updated; reloaded with the new version.');
+    } catch (e) {
+      _log('could not reload updated app: ${logSafeLine(e)}');
+    }
   }
 
   @override
@@ -1842,6 +1882,8 @@ window.cubbifile = (() => {
     _unreadErrors.dispose();
     _consoleRev.dispose();
     _consoleScroll.dispose();
+    widget.store.removeQuiesceListener(app.uuid, _quiesceListener);
+    _codeRevision?.removeListener(_onCodeChanged);
     if (_pyTxnCompleter != null && !_pyTxnCompleter!.isCompleted) {
       _pyTxnCompleter!.completeError(StateError('rollback on close'));
     }
