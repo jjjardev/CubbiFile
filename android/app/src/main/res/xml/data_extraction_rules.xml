@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- App data never leaves the device by platform backup or transfer
+     (D2): library metadata, per-app databases, snapshots and
+     thumbnails live under app_flutter/cubbifile/ (the root domain),
+     and the WebView profile lives in the same root, so the whole
+     root domain is excluded from cloud backup and device transfer.
+     Export-with-data is the only backup path. -->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="root" path="." />
+        <exclude domain="sharedpref" path="cubbifile_agent_keys.xml" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="root" path="." />
+        <exclude domain="sharedpref" path="cubbifile_agent_keys.xml" />
+    </device-transfer>
+</data-extraction-rules>
