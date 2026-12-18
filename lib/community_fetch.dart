@@ -151,7 +151,14 @@ class CommunityFetcher {
         }
         final out = BytesBuilder(copy: false);
         var total = 0;
-        await for (final chunk in resp) {
+        final bodyRemaining = deadline - overall.elapsed;
+        if (bodyRemaining <= Duration.zero) {
+          throw const CommunityFetchException(CommunityFetchKind.timeout);
+        }
+        // A stalled body (slow-loris or a hung connection) must not
+        // hold the flow open forever: no chunk within the remaining
+        // deadline cancels the subscription.
+        await for (final chunk in resp.timeout(bodyRemaining)) {
           if (overall.elapsed > deadline) {
             throw const CommunityFetchException(CommunityFetchKind.timeout);
           }

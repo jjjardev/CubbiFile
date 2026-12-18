@@ -533,7 +533,7 @@ data intact. Screenshots 163 to 180 and wave-a.log in
   matching with a regression test; VC 4017 confirm sheet shows
   both rows (shots 165, 166). No code ran: cancelled at confirm.
 - Rev2 move receive: host-generated .monofilelib fixture (1 app,
-  password [throwaway fixture password redacted]) pushed to the batchtest folder. Settings
+  password [throwaway fixture password redacted] pushed to the batchtest folder. Settings
   Receive flow: plan sheet showed New app plus Asks for:
   notifications (shot 167), confirm moved it, snackbar Moved 1 app
   (shot 171). App opened and rendered its moved database row

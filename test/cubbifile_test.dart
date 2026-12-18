@@ -123,6 +123,11 @@ void main() {
       expect(statementAllowed('WITH c AS (SELECT 1) SELECT * FROM c'), isTrue);
       expect(statementAllowed('SELECT "a;DROP TABLE t" FROM t'), isTrue);
       expect(migrationSqlAllowed("SELECT readfile('x')"), isFalse);
+      // A quote inside another quoted span must not hide readfile.
+      expect(
+        migrationSqlAllowed('SELECT "a\'x", readfile(\'/etc/passwd\');'),
+        isFalse,
+      );
       expect(migrationSqlAllowed('CREATE TABLE t (id INTEGER)'), isTrue);
       expect(statementAllowed('INSERT INTO marks(total) VALUES(?)'), isTrue);
       expect(isValidHost('api.example.com'), isTrue);
@@ -306,31 +311,60 @@ void main() {
         throwsFormatException,
       );
     });
-    test('Stage-8 fix: LIMIT ? substitutes clamped literal, drops arg', () {
+    test('LIMIT ? keeps the parameter in range, clamps it in place', () {
       // Regression (device-verified): Isekai Indexer pages with
-      // LIMIT ? - rejecting it broke a working app.
+      // LIMIT ? - rejecting it broke a working app. Rewriting the
+      // placeholder and dropping the argument rebound numbered
+      // placeholders after it, so the value is clamped in place now.
       final a = capReadStatementForParams('SELECT * FROM t LIMIT ?', [5]);
-      expect(a.sql, 'SELECT * FROM t LIMIT 5');
-      expect(a.params, isEmpty);
+      expect(a.sql, 'SELECT * FROM t LIMIT ?');
+      expect(a.params, [5]);
       final b = capReadStatementForParams('SELECT * FROM t LIMIT ?', [20000]);
-      expect(b.sql, 'SELECT * FROM t LIMIT ${kMaxBridgeRows + 1}');
+      expect(b.sql, 'SELECT * FROM t LIMIT ?');
+      expect(b.params, [kMaxBridgeRows + 1]);
       final c = capReadStatementForParams(
         'SELECT * FROM t WHERE x > ? LIMIT ? OFFSET ?',
         [9, 3, 0],
       );
-      expect(c.sql, 'SELECT * FROM t WHERE x > ? LIMIT 3 OFFSET ?');
-      expect(c.params, [9, 0]);
+      expect(c.sql, 'SELECT * FROM t WHERE x > ? LIMIT ? OFFSET ?');
+      expect(c.params, [9, 3, 0]);
       final d = capReadStatementForParams(
         'SELECT * FROM t WHERE x = ? LIMIT ?2',
         [9, 20000],
       );
-      expect(d.sql, 'SELECT * FROM t WHERE x = ? LIMIT ${kMaxBridgeRows + 1}');
-      expect(d.params, [9]);
+      expect(d.sql, 'SELECT * FROM t WHERE x = ? LIMIT ?2');
+      expect(d.params, [9, kMaxBridgeRows + 1]);
       final e = capReadStatementForParams('SELECT * FROM t LIMIT -1 OFFSET ?', [
         7,
       ]);
       expect(e.sql, 'SELECT * FROM t LIMIT ${kMaxBridgeRows + 1} OFFSET ?');
       expect(e.params, [7]);
+    });
+    test('LIMIT expressions fail closed; aliases are left alone', () {
+      expect(
+        () => capReadStatement('SELECT * FROM t LIMIT 1+10000000'),
+        throwsFormatException,
+      );
+      expect(
+        () => capReadStatement('SELECT * FROM t LIMIT (SELECT 1000000)'),
+        throwsFormatException,
+      );
+      expect(
+        () => capReadStatement('SELECT * FROM t LIMIT 0x10'),
+        throwsFormatException,
+      );
+      expect(
+        capReadStatement('SELECT * FROM t LIMIT 5 OFFSET 2'),
+        'SELECT * FROM t LIMIT 5 OFFSET 2',
+      );
+      expect(
+        capReadStatement('SELECT 1 AS limit FROM t'),
+        'SELECT 1 AS limit FROM t LIMIT ${kMaxBridgeRows + 1}',
+      );
+      expect(
+        capReadStatement("SELECT 'a  b' FROM t LIMIT -1"),
+        "SELECT 'a  b' FROM t LIMIT ${kMaxBridgeRows + 1}",
+      );
     });
     test('Stage-8: splitSqlStatements is trigger/string aware (DS7-02)', () {
       expect(
@@ -340,6 +374,11 @@ void main() {
         hasLength(3),
       );
       expect(splitSqlStatements("INSERT INTO t VALUES('a;b;c')"), hasLength(1));
+      // A plain BEGIN TRANSACTION wrapper is not a trigger body.
+      expect(
+        splitSqlStatements('BEGIN; INSERT INTO a VALUES(1); COMMIT;'),
+        hasLength(3),
+      );
       final trig = splitSqlStatements(
         'CREATE TRIGGER trg AFTER INSERT ON t BEGIN UPDATE t SET x=1; SELECT 1; END; CREATE TABLE z(y);',
       );

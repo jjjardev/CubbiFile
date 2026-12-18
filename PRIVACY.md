@@ -82,7 +82,7 @@ This section applies only in a build where the create-with-AI dialog is enabled.
 
 If you tap create, choose a provider and model, and tap send, CubbiFile sends one HTTPS request to the provider endpoint shown in the dialog. The request contains: your API key in the request header, the exact prompt text shown to you in the payload preview, your idea or description text, and the model settings you chose (including thinking and max token settings for supported providers). CubbiFile shows the payload preview before every send. If checks fail, CubbiFile may send the prompt plus the host check errors back to the same provider, up to 2 repair rounds. The provider receives and processes that content under the provider terms and privacy policy you agreed to with the provider. CubbiFile has no server in this path, keeps no copy of the payload, and cannot delete data at the provider. Revoke or rotate your key at the provider if you want it to stop working.
 
-Your key stays on your phone when you use a preset provider (DeepSeek or OpenAI compatible in the dialog). If you do not choose Remember, the key stays in memory for the dialog only. If you choose Remember, CubbiFile stores only Android Keystore encrypted ciphertext in private app storage, one slot per provider, excluded from platform backup and transfer alongside the rest of app data. You can tap Forget to delete the saved slot. Custom base URL endpoints keep the key for this session only and never save it. Uninstalling CubbiFile deletes the remaining private storage, including saved key slots. Your key is never placed in an app file, a log, an export, or a backup file, and CubbiFile does not sell it or share it for advertising.
+Your key stays on your phone when you use a preset provider (DeepSeek or OpenAI compatible in the dialog). If you do not choose Remember, the key stays in memory for the dialog only. If you choose Remember, CubbiFile stores only Android Keystore encrypted ciphertext in private app storage, one slot per provider, excluded from platform backup and transfer alongside the rest of app data (prototype path in this build: its production security review is still open). You can tap Forget to delete the saved slot. Custom base URL endpoints keep the key for this session only and never save it. Uninstalling CubbiFile deletes the remaining private storage, including saved key slots. Your key is never placed in an app file, a log, an export, or a backup file, and CubbiFile does not sell it or share it for advertising.
 
 The provider reply returns to your phone as text. CubbiFile runs host checks on it and shows it as a candidate. Nothing installs until you confirm. In the prototype an installed candidate starts with all permissions and hosts denied.
 
@@ -137,7 +137,8 @@ strings from logged addresses because a query string can carry a token.
 CubbiFile logs notification title and body lengths, not their text.
 
 CubbiFile does not send that log to a server. The log leaves your phone
-only if you copy it, export it, or share it yourself.
+only if you copy it, export it, share it yourself, or send it with Fix
+with AI to the provider you choose.
 
 ## How long data stays, and how to delete it
 

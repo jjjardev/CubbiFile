@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
@@ -28,15 +27,6 @@ class IntakePayload {
   final String text;
   final String source;
   const IntakePayload(this.text, this.source);
-}
-
-String newUuid() {
-  final r = Random.secure();
-  final bytes = List<int>.generate(16, (_) => r.nextInt(256));
-  bytes[6] = (bytes[6] & 0x0f) | 0x40;
-  bytes[8] = (bytes[8] & 0x3f) | 0x80;
-  final hex = bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
-  return '${hex.substring(0, 8)}-${hex.substring(8, 12)}-${hex.substring(12, 16)}-${hex.substring(16, 20)}-${hex.substring(20)}';
 }
 
 class LibraryScreen extends StatefulWidget {
@@ -1674,13 +1664,15 @@ class _LibraryScreenState extends State<LibraryScreen> {
         ],
       ),
     );
+    // Dispose on every path: the cancel path used to leak the controller.
+    final text = controller.text;
+    controller.dispose();
     if (ok != true) return;
     final parsed = <String>[];
-    for (final raw in controller.text.split(',')) {
+    for (final raw in text.split(',')) {
       final t = raw.trim().toLowerCase();
       if (t.isNotEmpty && !parsed.contains(t)) parsed.add(t);
     }
-    controller.dispose();
     if (parsed.isEmpty && meta.tags.isNotEmpty && mounted) {
       final confirmClear = await showDialog<bool>(
         context: context,

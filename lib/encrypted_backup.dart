@@ -236,9 +236,10 @@ String restoreFromBytes(Uint8List envelopeBytes, {required String password}) {
   }
   final env = parseBakEnvelope(utf8.decode(envelopeBytes));
   final key = _pbkdf2Sha256(utf8.encode(password), env.salt, env.iterations);
+  final List<int> plain;
   try {
     final encrypter = Encrypter(AES(Key(key), mode: AESMode.gcm));
-    final plain = encrypter.decryptBytes(
+    plain = encrypter.decryptBytes(
       Encrypted(env.ciphertext),
       iv: IV(env.nonce),
       associatedData: _aad(
@@ -248,11 +249,17 @@ String restoreFromBytes(Uint8List envelopeBytes, {required String password}) {
         nonceB64: base64Encode(env.nonce),
       ),
     );
-    return utf8.decode(plain);
   } catch (_) {
     throw const BakAuthException();
   } finally {
     key.fillRange(0, key.length, 0);
+  }
+  // Decode outside the auth catch: a correct password with damaged
+  // content must not be reported as a wrong password.
+  try {
+    return utf8.decode(plain);
+  } on FormatException {
+    throw const FormatException('Backup content is damaged (not UTF-8 text)');
   }
 }
 

@@ -1299,6 +1299,18 @@ class _PromptKitScreenState extends State<PromptKitScreen> {
                           onPressed: () async {
                             final messenger = ScaffoldMessenger.of(ctx);
                             final data = await Clipboard.getData('text/plain');
+                            if (data?.text != null &&
+                                utf8.encode(data!.text!).length >
+                                    kMaxIntakeBytes) {
+                              messenger.showSnackBar(
+                                const SnackBar(
+                                  content: Text(
+                                    'Clipboard text is over the 32 MiB limit.',
+                                  ),
+                                ),
+                              );
+                              return;
+                            }
                             if (data?.text == null || data!.text!.isEmpty) {
                               messenger.showSnackBar(
                                 const SnackBar(

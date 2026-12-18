@@ -32,10 +32,8 @@ android {
     }
 
     defaultConfig {
-        // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
+        // Fixed CubbiFile identity (D113): changing it forks the app.
         applicationId = "com.jjjardev.cubbifile"
-        // You can update the following values to match your application needs.
-        // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = 26
         targetSdk = 36
         versionCode = flutter.versionCode

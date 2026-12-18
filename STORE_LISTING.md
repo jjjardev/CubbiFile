@@ -41,7 +41,7 @@ Apps declare network hosts in their file. Hosts are blocked by default. You appr
 
 Limits to know before you start
 - Android 8.0 (API 26) or later is required.
-- A file can be up to 32 MB at import.
+- A file can be up to 32 MiB (about 33.5 MB) at import.
 - Python uses the standard library only. There is no pip, and Python has no direct socket or file access.
 - The first Python run on a phone can take several seconds while the interpreter loads.
 - CubbiFile ships with no apps inside it. Example apps live in a separate linked collection, and any file from there still goes through the same confirm sheet.

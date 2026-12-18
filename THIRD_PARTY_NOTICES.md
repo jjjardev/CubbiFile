@@ -23,11 +23,11 @@ CubbiFile is licensed under Apache-2.0 (see LICENSE). Bundled components:
 
 ## Flutter packages (pubspec.yaml)
 
-- flutter_inappwebview: MIT
-- sqflite: BSD-3-Clause
+- flutter_inappwebview: Apache-2.0
+- sqflite: BSD-2-Clause
 - path_provider, share_plus, file_picker, crypto: BSD/MIT as
   published on pub.dev
-- dynamic_color 1.7.0: MIT (Material You dynamic colour)
+- dynamic_color 1.7.0: Apache-2.0 (Material You dynamic colour)
 - encrypt 5.0.3 + pointycastle: BSD-3-Clause (AES-GCM for encrypted backups)
 
 ## Android platform

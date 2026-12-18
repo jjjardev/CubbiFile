@@ -46,7 +46,7 @@ const _pages = [
   _Page(
     Icons.shield_outlined,
     'Your data stays on this phone',
-    'No account. No CubbiFile server runs your apps or stores their data. CubbiFile does not send your apps or their saved data to anyone. An app may contact a site only if its file lists that site and you approve it. If you run it without permissions, it stays offline. The same choice applies to notifications.',
+    'No account. No CubbiFile server runs your apps or stores their data. CubbiFile does not send your apps or their saved data anywhere by itself. If you use Create with AI or Fix with AI, the file you send goes to the provider you choose. An app may contact a site only if its file lists that site and you approve it. If you run it without permissions, it stays offline. The same choice applies to notifications.',
   ),
   _Page(
     Icons.history,

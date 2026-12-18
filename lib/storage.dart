@@ -445,15 +445,7 @@ class CubbiFileStore {
     return saveCustomPrompts();
   }
 
-  static String newCustomPromptId() {
-    final r = Random.secure();
-    final b = List<int>.generate(16, (_) => r.nextInt(256));
-    b[6] = (b[6] & 0x0f) | 0x40;
-    b[8] = (b[8] & 0x0f) | 0x80;
-    final hex = b.map((v) => v.toRadixString(16).padLeft(2, '0')).join();
-    return '${hex.substring(0, 8)}-${hex.substring(8, 12)}-'
-        '${hex.substring(12, 16)}-${hex.substring(16, 20)}-${hex.substring(20)}';
-  }
+  static String newCustomPromptId() => newUuid();
 
   Directory get root => _root!;
 
@@ -469,6 +461,10 @@ class CubbiFileStore {
     // seeded before the first frame to avoid a brightness flash.
     await _loadPrefs();
     await loadCustomPrompts();
+    // The orphan sweep deletes directories no metadata points at, so
+    // it must never run on a partial or unreadable library: a corrupt
+    // library.json would otherwise wipe every app.
+    var libraryClean = true;
     if (await _libraryFile.exists()) {
       Future<List<AppMeta>?> tryLoad(File f) async {
         try {
@@ -486,6 +482,7 @@ class CubbiFileStore {
               }
             }
             if (skipped > 0) {
+              libraryClean = false;
               debugPrint(
                 'cubbifile library: skipped $skipped corrupt entr'
                 '${skipped == 1 ? 'y' : 'ies'}',
@@ -499,6 +496,7 @@ class CubbiFileStore {
 
       var loaded = await tryLoad(_libraryFile);
       if (loaded == null) {
+        libraryClean = false;
         // Never silently orphan app data: preserve the corrupt file
         // and fall back to the last good backup.
         final bak = File('${_libraryFile.path}.bak');
@@ -527,7 +525,14 @@ class CubbiFileStore {
     for (final a in apps) {
       await ensureGenesis(a);
     }
-    await _sweepOrphans();
+    if (libraryClean) {
+      await _sweepOrphans();
+    } else {
+      debugPrint(
+        'cubbifile library: orphan sweep skipped because the library '
+        'had load errors (app data preserved)',
+      );
+    }
     await Future.wait(
       apps.map((a) async {
         a.thumbReady = await File('${appDir(a.uuid).path}/thumb.png').exists();
@@ -1434,7 +1439,17 @@ class CubbiFileStore {
           manifest.schemaVersion,
         );
         final db = await dbFor(a);
-        await runChain(db, plan);
+        try {
+          await runChain(db, plan);
+        } catch (_) {
+          // A denied or failed migration must not leave the just-
+          // written candidate DB open (or on disk) over the old one.
+          await closeDb(a.uuid);
+          try {
+            await f.delete();
+          } catch (_) {}
+          rethrow;
+        }
         final afterProblems = await integrityProblems(db);
         if (afterProblems.isNotEmpty) {
           await closeDb(a.uuid);

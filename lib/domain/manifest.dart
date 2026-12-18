@@ -181,7 +181,9 @@ Manifest? parseManifest(String content) {
       final j = jsonDecode(m.group(1)!.trim()) as Map<String, dynamic>;
       return manifestFromMap(j);
     } catch (_) {
-      return null;
+      // A broken block in one form must not hide a valid one in the
+      // next form.
+      continue;
     }
   }
   // Python form: leading comment "# cubbifile-manifest: {one-line JSON}".
@@ -204,7 +206,13 @@ Manifest? parseManifest(String content) {
 /// leading `#` comment lines in Python files).
 Map<String, String> parseHeader(String content) {
   final out = <String, String>{};
-  final text = content.length > 8192 ? content.substring(0, 8192) : content;
+  var text = content.length > 8192 ? content.substring(0, 8192) : content;
+  if (text.length < content.length) {
+    // Drop the partial line: a cut mid-line could otherwise match the
+    // header pattern with a truncated value (first wins).
+    final lastNl = text.lastIndexOf('\n');
+    text = lastNl < 0 ? '' : text.substring(0, lastNl);
+  }
   for (final line in text.split('\n')) {
     final m = RegExp(
       r'^\s*(?:<!--|#)?\s*([A-Za-z][A-Za-z0-9-]*):\s*(.+?)\s*(?:-->)?\s*$',

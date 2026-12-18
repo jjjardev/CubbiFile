@@ -74,8 +74,9 @@ cp build/app/outputs/bundle/release/app-release.aab /tmp/opencode/cubbifile-rele
 # optional: cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk .../cubbifile-vX.Y.Z-arm64.apk
 (cd /tmp/opencode/cubbifile-release-vX.Y.Z && sha256sum cubbifile-vX.Y.Z* > SHA256SUMS.txt)
 git push origin main && git push origin vX.Y.Z
+# write release-notes.md for each release first
 gh release create vX.Y.Z -R jjjardev/CubbiFile \
-  --title "CubbiFile X.Y.Z" --notes-file release-notes.md \  # write it for each release
+  --title "CubbiFile X.Y.Z" --notes-file release-notes.md \
   /tmp/opencode/cubbifile-release-vX.Y.Z/*
 ```
 

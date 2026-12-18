@@ -102,13 +102,22 @@ class LibraryBundleEntry {
     'approvedHosts': approvedHosts,
   };
 
+  /// Bundle metadata is sender-controlled and the uuid becomes a path
+  /// segment on install, so it must be a canonical UUID shape.
+  static String _checkedUuid(String v) {
+    if (v.isNotEmpty && !isUuidShape(v)) {
+      throw const FormatException('move file has an invalid app id');
+    }
+    return v;
+  }
+
   factory LibraryBundleEntry.fromJson(Map<String, dynamic> j) {
     String s(String k) => j[k]?.toString() ?? '';
     int n(String k) => (j[k] as num?)?.toInt() ?? 0;
     List<String> sl(String k) =>
         (j[k] is List) ? (j[k] as List).map((e) => e.toString()).toList() : [];
     return LibraryBundleEntry(
-      uuid: s('uuid'),
+      uuid: _checkedUuid(s('uuid')),
       manifestId: j['manifestId']?.toString(),
       name: s('name'),
       version: s('version'),
@@ -255,15 +264,6 @@ String _hashFrame(List<int> nonce, List<int> cipher) {
   conv.add(cipher);
   conv.close();
   return sink.digest.toString();
-}
-
-String _newUuid() {
-  final r = Random.secure();
-  final bytes = List<int>.generate(16, (_) => r.nextInt(256));
-  bytes[6] = (bytes[6] & 0x0f) | 0x40;
-  bytes[8] = (bytes[8] & 0x3f) | 0x80;
-  final hex = bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
-  return '${hex.substring(0, 8)}-${hex.substring(8, 12)}-${hex.substring(12, 16)}-${hex.substring(20)}';
 }
 
 String _randomHex(int bytes) {
@@ -719,7 +719,12 @@ Future<(int, List<String>)> applyLibraryMove(
           );
         } catch (_) {}
       } else {
-        final uuid = item.action == MoveAction.installNew ? e.uuid : _newUuid();
+        final uuid = item.action == MoveAction.installNew ? e.uuid : newUuid();
+        // Defense in depth: never let bundle metadata choose a path
+        // segment that is not a canonical UUID.
+        if (!isUuidShape(uuid)) {
+          throw const FormatException('move file has an invalid app id');
+        }
         final suffix = item.action == MoveAction.forkCopy
             ? '(from other phone)'
             : '(moved)';

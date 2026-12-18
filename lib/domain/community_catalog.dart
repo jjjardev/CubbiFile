@@ -48,9 +48,12 @@ bool isStoreUri(Uri u) {
     // Path shape: /<owner>/<repo>/<ref>/apps/<slug>/<file>. The ref
     // is one segment (branch name or commit SHA), never a redirect.
     final parts = u.path.split('/').where((s) => s.isNotEmpty).toList();
+    // The ref must be the reviewed pin: a same-host redirect to a
+    // mutable branch would defeat the catalog pin.
     return parts.length >= 5 &&
         parts[0] == 'jjjardev' &&
         parts[1] == 'cubbifile-apps' &&
+        parts[2] == kCommunityCatalogRef &&
         parts[3] == 'apps';
   }
   return false;

@@ -82,43 +82,49 @@ String stripSqlComments(String sql) {
 /// Strips comments, then every quoted span ('...', "...", `...`, [...])
 /// so delimiters/keywords inside literals or quoted identifiers cannot
 /// hide statement boundaries.
-String stripSqlLiterals(String sql) {
-  var s = stripSqlComments(sql);
-  s = s.replaceAll(RegExp(r"'([^']|'')*'"), "''");
-  s = s.replaceAll(RegExp(r'"([^"]|"")*"'), '""');
-  s = s.replaceAll(RegExp(r'`[^`]*`'), '``');
-  s = s.replaceAll(RegExp(r'\[[^\]]*\]'), '[]');
-  return s;
+String stripSqlLiterals(String sql) =>
+    _stripQuotedSpans(stripSqlComments(sql));
+
+/// Replaces every quoted span in ONE left-to-right pass, so a quote
+/// inside another quoted span can never open or close a span (the
+/// former independent regex passes could pair across spans and hide
+/// real SQL tokens from the deny scan). String literals always reduce
+/// to `''`; with [keepCallPosition], quoted identifiers that sit right
+/// before `(` are kept because SQLite treats "x", `x` and [x] as
+/// function names there (e.g. `"readfile"(`) and the deny scan must
+/// see them.
+String _stripQuotedSpans(String sql, {bool keepCallPosition = false}) {
+  final out = StringBuffer();
+  var i = 0;
+  while (i < sql.length) {
+    final c = sql[i];
+    if (c == "'" || c == '"' || c == '`' || c == '[') {
+      final end = _skipQuoted(sql, i);
+      if (keepCallPosition && c != "'") {
+        var j = end;
+        while (j < sql.length && ' \t\n\r'.contains(sql[j])) {
+          j++;
+        }
+        if (j < sql.length && sql[j] == '(') {
+          out.write(sql.substring(i, end));
+          i = end;
+          continue;
+        }
+      }
+      out.write(c == '[' ? '[]' : '$c$c');
+      i = end;
+      continue;
+    }
+    out.write(c);
+    i++;
+  }
+  return out.toString();
 }
 
-/// Strips only single-quoted string literals. Quoted identifiers stay
-/// visible: in SQLite "x", `x` and [x] can be function names (including
-/// "readfile"(...)), so the denied-word scan must see them.
-String _stripSingleQuoted(String sql) =>
-    sql.replaceAll(RegExp(r"'([^']|'')*'"), "''");
-
-/// Text for the denied-word scan: comments removed, single-quoted
-/// literals stripped, and quoted identifiers stripped UNLESS in
-/// function-call position (followed by `(` after optional whitespace,
-/// comments already gone), where they are identifiers the scan must
-/// see (e.g. `"readfile"(`). A quoted span holding e.g. DROP in
-/// non-call position stays hidden (no false alarm).
-String _denyScanText(String sql) {
-  var out = _stripSingleQuoted(stripSqlComments(sql));
-  out = out.replaceAllMapped(
-    RegExp(r'"([^"]|"")*"(\s*\()?'),
-    (m) => m.group(2) != null ? m.group(0)! : '""',
-  );
-  out = out.replaceAllMapped(
-    RegExp(r'`(?:[^`])*`(\s*\()?'),
-    (m) => m.group(1) != null ? m.group(0)! : '``',
-  );
-  out = out.replaceAllMapped(
-    RegExp(r'\[(?:[^\]])*\](\s*\()?'),
-    (m) => m.group(1) != null ? m.group(0)! : '[]',
-  );
-  return out;
-}
+/// Text for the denied-word scan: comments removed and quoted spans
+/// reduced in one pass, keeping quoted identifiers in call position.
+String _denyScanText(String sql) =>
+    _stripQuotedSpans(stripSqlComments(sql), keepCallPosition: true);
 
 /// Host-run migration SQL safety: no filesystem-capable functions.
 bool migrationSqlAllowed(String sql) {
@@ -203,7 +209,12 @@ List<String> splitSqlStatements(String sql) {
       }
       final w = s.substring(i, j).toUpperCase();
       if (w == 'BEGIN') {
-        beginDepth++;
+        // Only a CREATE TRIGGER body opens a BEGIN block; a plain
+        // BEGIN TRANSACTION wrapper must still split on ';'.
+        final head = s.substring(start, i).trimLeft().toUpperCase();
+        if (head.startsWith('CREATE') && head.contains('TRIGGER')) {
+          beginDepth++;
+        }
       } else if (w == 'CASE') {
         caseDepth++;
       } else if (w == 'END') {
@@ -346,21 +357,34 @@ String capReadStatement(String sql) =>
       if (depth == 0) {
         final w = s.substring(i, j).toUpperCase();
         if (w == 'LIMIT' && limitStart == null) {
-          limitStart = i;
-          var p = parseValue(j);
-          if (p != null) {
-            // Comma form `LIMIT offset, count`: clamp the count.
-            var q = p;
-            while (q < s.length && (s[q] == ' ' || s[q] == '\t')) {
-              q++;
-            }
-            if (q < s.length && s[q] == ',') {
-              tokVal = null;
-              tokParam = false;
-              tokParamIndex = null;
-              tokStart = null;
-              tokEnd = null;
-              parseValue(q + 1);
+          // Only a LIMIT clause when a value-ish token follows: a
+          // column alias (`AS limit`) or identifier stays untouched.
+          var p = j;
+          while (p < s.length && ' \t\n\r'.contains(s[p])) {
+            p++;
+          }
+          final valueish =
+              p < s.length &&
+              ('0123456789+-.'.contains(s[p]) ||
+                  s[p] == '?' ||
+                  s[p] == '(');
+          if (valueish) {
+            limitStart = i;
+            var q = parseValue(j);
+            if (q != null) {
+              // Comma form `LIMIT offset, count`: clamp the count.
+              var r = q;
+              while (r < s.length && (s[r] == ' ' || s[r] == '\t')) {
+                r++;
+              }
+              if (r < s.length && s[r] == ',') {
+                tokVal = null;
+                tokParam = false;
+                tokParamIndex = null;
+                tokStart = null;
+                tokEnd = null;
+                parseValue(r + 1);
+              }
             }
           }
         } else if (w == 'OFFSET' && offsetStart == null) {
@@ -373,6 +397,19 @@ String capReadStatement(String sql) =>
     i++;
   }
   if (limitStart != null) {
+    final clauseEnd = (offsetStart != null && offsetStart > limitStart)
+        ? offsetStart
+        : s.length;
+    // The value must be a plain token with nothing else in the clause:
+    // LIMIT 1+10000000, LIMIT (SELECT ...), LIMIT 0x10 and LIMIT 5e9
+    // cannot be clamped safely, so they fail closed instead of
+    // materializing an unbounded result.
+    if (tokStart == null ||
+        s.substring(tokEnd!, clauseEnd).trim().isNotEmpty) {
+      throw FormatException(
+        'LIMIT must be a plain integer of at most $kMaxBridgeRows',
+      );
+    }
     if (tokParam) {
       final idx = tokParamIndex;
       if (idx == null || idx < 0 || idx >= params.length) {
@@ -382,17 +419,21 @@ String capReadStatement(String sql) =>
       }
       final raw = params[idx];
       final val = raw is int ? raw : int.tryParse(raw.toString());
-      final clamped = (val == null || val < 0 || val > cap) ? cap : val;
-      final newSql =
-          '${s.substring(0, tokStart)} $clamped${s.substring(tokEnd!)}'
-              .replaceAll('  ', ' ');
-      final newParams = [...params]..removeAt(idx);
-      return (sql: newSql, params: newParams);
+      if (val == null || val < 0 || val > cap) {
+        // Clamp the bound value in place: rewriting the placeholder
+        // and dropping the argument silently rebound every numbered
+        // placeholder after it.
+        final newParams = [...params]..[idx] = cap;
+        return (sql: s, params: newParams);
+      }
+      return (sql: s, params: params);
     }
-    if (tokVal != null && tokStart != null && (tokVal! < 0 || tokVal! > cap)) {
+    if (tokVal != null && (tokVal! < 0 || tokVal! > cap)) {
+      // Replace only the value span: a global double-space collapse
+      // used to rewrite string literals elsewhere in the statement.
       return (
-        sql: '${s.substring(0, tokStart)} $cap${s.substring(tokEnd!)}'
-            .replaceAll('  ', ' '),
+        sql:
+            '${s.substring(0, tokStart!).trimRight()} $cap${s.substring(tokEnd!)}',
         params: params,
       );
     }

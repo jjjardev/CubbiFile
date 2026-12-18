@@ -5,6 +5,7 @@ export 'domain/app_meta.dart';
 export 'domain/community_catalog.dart';
 export 'domain/history.dart';
 export 'domain/hosts.dart';
+export 'domain/ids.dart';
 export 'domain/manifest.dart';
 export 'domain/sql_guard.dart';
 export 'domain/trust_scan.dart';

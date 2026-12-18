@@ -11,6 +11,7 @@ import android.content.pm.ShortcutInfo
 import android.content.pm.ShortcutManager
 import android.graphics.drawable.Icon
 import android.net.Uri
+import android.os.Build
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
@@ -256,8 +257,12 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    // POST_NOTIFICATIONS is a runtime permission only on API 33+;
+    // below that notifications are allowed by default and asking
+    // returns denied with no dialog.
     private fun notificationsGranted(): Boolean =
-        ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
 
     // Intent that opens one named CubbiFile app (shortcut and
     // notification taps). singleTop delivery lands in onNewIntent.
@@ -352,19 +357,34 @@ class MainActivity : FlutterActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         handleIntent(intent)
-        // Shortcut and notification taps: deliver at once.
+        // Shortcut and notification taps: deliver at once, but keep the
+        // payload for the resume poll when Dart is not listening yet.
         val openUuid = pendingOpenUuid
         if (openUuid != null) {
-            eventSink?.success(mapOf("text" to "", "source" to "__open_app__", "openUuid" to openUuid))
-            pendingOpenUuid = null
+            val sink = eventSink
+            if (sink != null) {
+                sink.success(mapOf("text" to "", "source" to "__open_app__", "openUuid" to openUuid))
+                pendingOpenUuid = null
+            }
             return
         }
         // Deliver live intents to Dart immediately (not only on resume poll).
         val text = pendingText
-        if (text != null) {
-            eventSink?.success(mapOf("text" to text, "source" to pendingSource))
+        val sink = eventSink
+        if (text != null && sink != null) {
+            sink.success(mapOf("text" to text, "source" to pendingSource))
             pendingText = null
         }
+    }
+
+    override fun onDestroy() {
+        // A permission prompt can outlive the activity; never leave a
+        // Dart future hanging forever.
+        pendingRequestResult?.success(false)
+        pendingRequestResult = null
+        pendingNotifyResult?.success(false)
+        pendingNotifyResult = null
+        super.onDestroy()
     }
 
     private fun handleIntent(intent: Intent?) {
@@ -444,8 +464,15 @@ class MainActivity : FlutterActivity() {
             // Overflow is surfaced, never silent (Stage-1 F1): the Dart
             // side shows a plain-language too-large dialog.
             if (e.message == "intake too large") {
-                pendingTooLarge = true
-                eventSink?.success(mapOf("text" to "", "source" to "__error_too_large__"))
+                // Deliver once: a live event must not leave the flag
+                // set, or the next resume poll reports a false
+                // too-large error.
+                val sink = eventSink
+                if (sink != null) {
+                    sink.success(mapOf("text" to "", "source" to "__error_too_large__"))
+                } else {
+                    pendingTooLarge = true
+                }
             }
         } catch (_: Exception) {
             // Unreadable payloads are dropped.

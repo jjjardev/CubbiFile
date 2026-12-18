@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import 'dart:math';
 
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
@@ -538,7 +537,7 @@ Future<(List<String>, List<String>)> verifyAgentCandidate(
     }
     if (!minHostAllowed(manifest.minHost, kHostVersion)) {
       failures.add(
-        'This file needs a newer CubbiFile version (needs $kHostVersion or later host version ${manifest.minHost}).',
+        'This file needs a newer CubbiFile version (it needs ${manifest.minHost} or later; this host is $kHostVersion).',
       );
     }
     if (manifest.schemaVersion > 0 &&
@@ -635,7 +634,7 @@ Future<(List<String>, List<String>)> verifyAgentImproveCandidate(
   } else {
     if (!minHostAllowed(newManifest.minHost, kHostVersion)) {
       failures.add(
-        'This file needs a newer CubbiFile version (needs $kHostVersion or later host version ${newManifest.minHost}).',
+        'This file needs a newer CubbiFile version (it needs ${newManifest.minHost} or later; this host is $kHostVersion).',
       );
     }
     String norm(String? s) => (s ?? '').trim().toLowerCase();
@@ -1026,7 +1025,7 @@ Future<AgentResult> buildAgentCandidate({
         format: extracted.format,
         failures: const [],
         warnings: scrubbedWarnings,
-        notes: extracted.notes,
+        notes: lastNotes,
         attempts: attempts,
         tokensUsed: tokensUsed,
         transportError: null,
@@ -1059,15 +1058,6 @@ Future<AgentResult> buildAgentCandidate({
   );
 }
 
-String _agentUuid() {
-  final r = Random.secure();
-  final bytes = List<int>.generate(16, (_) => r.nextInt(256));
-  bytes[6] = (bytes[6] & 0x0f) | 0x40;
-  bytes[8] = (bytes[8] & 0x3f) | 0x80;
-  final hex = bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
-  return '${hex.substring(0, 8)}-${hex.substring(8, 12)}-${hex.substring(12, 16)}-${hex.substring(20)}';
-}
-
 /// Installs a verified candidate with approvals denied by default:
 /// the user grants permissions later from the app menu, exactly
 /// like an import approved with "Run without permissions".
@@ -1081,7 +1071,7 @@ Future<AppMeta> installAgentCandidate(
   final declaredP = manifest?.declaredPermissions ?? const <String>[];
   final declaredH = manifest?.declaredHosts ?? const <String>[];
   final meta = AppMeta(
-    uuid: _agentUuid(),
+    uuid: newUuid(),
     manifestId: manifest?.id,
     name: (manifest?.name.trim().isNotEmpty ?? false)
         ? manifest!.name

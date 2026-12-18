@@ -24,8 +24,9 @@ built-in prompt kit (**CubbiFile Builder**) gives an external AI the
 format and rules to follow. Upgrades are snapshot-safe: the database
 is snapshotted, migrations are dry-run on a copy, and one-tap
 rollback is available. No account, no telemetry, and no CubbiFile
-servers. CubbiFile does not upload your files, but an app you install
-can contact the network hosts you approve.
+servers. CubbiFile uploads nothing by itself: an app you install can
+contact the network hosts you approve, and the optional AI agent sends
+your file to the provider you choose, only when you tap send.
 
 ## Screenshots
 
@@ -44,8 +45,9 @@ can contact the network hosts you approve.
 
 - **One file, one app**: HTML in a per-app WebView sandbox,
   Python (Pyodide, stdlib only) in a worker, hybrid HTML+Python in one file.
-- **Private SQLite per app** with a permissioned bridge (parameterized SQL
-  only), migrations, snapshots, and rollback.
+- **Private SQLite per app** with a permissioned bridge (statement-allowlisted
+  SQL with bound parameters; the confirm sheet warns about string-built SQL),
+  migrations, snapshots, and rollback.
 - **CubbiFile Builder prompt kit**: one copy-paste prompt per variant
   (New HTML, New Python, Hybrid, Improve this app, Convert a file) with
   a user-description slot at the end; AI output can be pasted whole.
@@ -99,8 +101,9 @@ Confirm sheet ── source, hash, permissions, network hosts
 
 - Network is **deny by default**: apps declare hosts in their manifest,
   you approve them on the confirm sheet, and the host enforces the list.
-- Upgrades are designed to keep your data: snapshot → dry-run migrations on a copy →
-  integrity checks → plain-language summary → apply, with one-tap rollback.
+- Upgrades are designed to keep your data: plain-language summary, then
+  snapshot → dry-run migrations on a copy → integrity checks → apply, with
+  one-tap rollback.
 - The design stays inside Google Play's interpreter exception: no
   downloaded native/dex code, bundled hash-verified runtime, indirect
   bridge-only API access. See
@@ -156,8 +159,10 @@ offers an optional Create with AI here /
 Improve with AI here route beside the copy-prompt default. You
 bring your own provider key (DeepSeek preset: deepseek-flash,
 thinking configurable with defaults on/high; API docs checked
-2026-12-15); keys are encrypted in the Android Keystore
-(Remember opt-out, Forget), sent only to the provider you choose,
+2026-12-15); saved keys persist only as Android Keystore encrypted
+ciphertext in private storage in this build (prototype path pending
+its production security review; Remember opt-out, Forget), sent only
+to the provider you choose,
 and shown to you in a payload preview before every send. The host
 verifies and dry-runs each candidate, and agent installs and
 updates start with no permissions or network granted. Live runs
