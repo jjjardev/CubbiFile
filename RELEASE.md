@@ -56,10 +56,10 @@ android-36, build-tools 36.1.0, NDK 28.2.13676358.
 ```sh
 $SDK/build-tools/36.1.0/apksigner verify --print-certs \
   build/app/outputs/flutter-apk/app-release.apk
-# Certificate SHA-256 must equal the release fingerprint recorded at the
-# signing ceremony. The value below is inherited from the earlier release
-# line and must be confirmed or replaced before the first CubbiFile release:
-# 429af1978e328cf6126fdc3f87f35846d687dfe1c42b1ee7555ea6b855747473
+# Certificate SHA-256 must equal the CubbiFile release fingerprint recorded
+# at the signing ceremony (2026-12-19; keystore at ~/.cubbifile-signing,
+# backup at ~/Desktop/CubbiFile-Signing-Backup):
+# 3cd90a973e5e6a1bbecc2b0e2cb2bef5b9e8d22e298f6d40606d3eeda4ecc3cc
 unzip -l build/app/outputs/bundle/release/app-release.aab | grep META-INF
 ```
 
@@ -93,6 +93,6 @@ gh run list -R jjjardev/CubbiFile --limit 3    # CI green on main + tag
 
 Install the published APK on the test device (`adb install -r`) and
 smoke-test before announcing. Signing keystore + passwords live outside
-the repo (`~/.cubbifile-signing/` once the signing ceremony creates it,
-plus the owner's offline backup); never commit them or add them to CI
+the repo (`~/.cubbifile-signing/cubbifile-release.jks`,
+`passwords.txt`, plus the offline backup at `~/Desktop/CubbiFile-Signing-Backup/`); never commit them or add them to CI
 without a protected-environment decision.

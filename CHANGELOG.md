@@ -6,6 +6,8 @@ lives in `archive/CHANGELOG.md`. Entries move out of Unreleased at tag time
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-19
+
 - First CubbiFile release in this repository: full identity rebrand
   (applicationId `com.jjjardev.cubbifile`, `cubbifile` storage and bridge
   namespaces, cubbifile manifest/export/backup/move markers) with no

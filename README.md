@@ -159,8 +159,8 @@ and rollback keep saved data; encrypted backup export/restore round-trips;
 and twelve real apps (including Hinigaran Daily Weather, smoltome, Focus
 Board and Isekai Index) were transferred from the previous Monofile build
 and launched with their saved data. The pre-rebrand acceptance record is in
-`archive/VERIFICATION.md`. This repository starts the CubbiFile 1.0.0 line:
-no tagged releases yet. Example apps live in the separate CubbiFile Apps collection
+`archive/VERIFICATION.md`. This repository starts the CubbiFile 1.0.0 line;
+tagged release v1.0.0 is on GitHub (signed sideload APK, arm64 APK, and AAB). Example apps live in the separate CubbiFile Apps collection
 (jjjardev/cubbifile-apps). Nothing is bundled in the APK (D92). Not yet
 on Google Play: name clearance (OQ-3), the Data safety form and public
 privacy policy, Play policy review, closed testing, and the one-time Pro
