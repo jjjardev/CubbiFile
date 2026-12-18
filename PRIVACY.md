@@ -1,15 +1,15 @@
 # CubbiFile privacy policy
 
-Status: DRAFT prepared 2026-12-15 (D106 polish round). Before any Play
-production submission, fill the two bracketed placeholders (publication
-date and contact email), publish this text at a public HTTPS URL, and
-enter that URL in the Play Console Data safety form. The form answers
-were inventoried from the code on 2026-12-15; recheck on any dependency
-or network-path change.
+Status: published policy text prepared 2026-12-15 (D106 polish round),
+updated 2026-12-19 for the CubbiFile 1.0.0 public GitHub release. Before
+any Play production submission, publish this text at a public HTTPS URL
+and enter that URL in the Play Console Data safety form. The form answers
+were inventoried from the code on 2026-12-15 and rechecked for the 1.0.0
+release; recheck on any dependency or network-path change.
 
-Last updated: [TODO: add the publication date]
+Last updated: 2026-12-19
 
-Developer contact: [TODO: add a contact email address]
+Developer contact: jj.jarder.dev@gmail.com
 
 ## Short version
 
@@ -172,7 +172,7 @@ show the latest update.
 
 ## Contact
 
-Questions about this policy: [TODO: add a contact email address].
+Questions about this policy: jj.jarder.dev@gmail.com.
 
 ## Play Data safety answers (code inventory, 2026-12-15)
 

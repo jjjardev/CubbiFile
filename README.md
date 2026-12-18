@@ -160,7 +160,10 @@ and twelve real apps (including Hinigaran Daily Weather, smoltome, Focus
 Board and Isekai Index) were transferred from the previous Monofile build
 and launched with their saved data. The pre-rebrand acceptance record is in
 `archive/VERIFICATION.md`. This repository starts the CubbiFile 1.0.0 line;
-tagged release v1.0.0 is on GitHub (signed sideload APK, arm64 APK, and AAB). Example apps live in the separate CubbiFile Apps collection
+tagged release v1.0.0 is on GitHub (signed sideload APK, arm64 APK, and AAB),
+and the published signed arm64 release APK has been installed and launch
+smoke-tested on the TECNO KL6 (functional flows were tested on the debug
+build before the release-key switch). Example apps live in the separate CubbiFile Apps collection
 (jjjardev/cubbifile-apps). Nothing is bundled in the APK (D92). Not yet
 on Google Play: name clearance (OQ-3), the Data safety form and public
 privacy policy, Play policy review, closed testing, and the one-time Pro
@@ -203,10 +206,12 @@ measured advantage over the copy-paste flow is claimed yet.
   compile dominates; asset load+hash now off-isolate and stamped;
   steady-state reused-worker definition per D86).
 - Sandbox equivalence restatement (D96): normative text still names
-  plugin mechanisms the pinned plugin does not expose; Oracle decision
-  pending (see spec/open-questions.md).
-- Trademark clearance (OQ-3/D52): blocks production launch under the
-  CubbiFile name, not closed testing (D68 waiver).
+  plugin mechanisms the pinned plugin does not expose; waived for the
+  v1.0.0 GitHub sideload release (D116), open for a future Play production
+  freeze (see spec/open-questions.md).
+- Trademark clearance (OQ-3/D52): blocks Google Play production launch
+  under the CubbiFile name, not closed testing (D68) and waived for the
+  v1.0.0 GitHub sideload release (D116).
 - Performance metering for this swarm round: not metered (token/time
   spend of the audit itself is likewise unrecorded).
 

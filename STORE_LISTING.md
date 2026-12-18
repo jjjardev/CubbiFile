@@ -1,13 +1,16 @@
 # Play store listing drafts (D106 polish round, lens 10)
 
-Status: drafts only. Production launch is gated on CubbiFile
-trademark clearance (OQ-3, D113), the Data safety form plus a live
-privacy policy URL (PRIVACY.md), the dynamic-code declaration quoting
-the Play policy review (archive/PLAY_POLICY_REVIEW.md), and, if the
-agent ships in the submitted build, the Play policy re-run and Data
-safety update for provider-bound payloads and keys (D108, D111).
-Closed testing may use these drafts. All listing text below carries
-zero em dashes and no superlative without evidence.
+Status: drafts for Google Play. The CubbiFile 1.0.0 public GitHub sideload
+release shipped on 2026-12-19 (see README and RELEASE.md); this listing is
+for a later Play submission. Play production is still gated on CubbiFile
+trademark clearance (OQ-3, D113; waived only for the GitHub sideload
+release by D116), the Data safety form plus a live privacy policy URL
+(PRIVACY.md), the dynamic-code declaration quoting the Play policy review
+(archive/PLAY_POLICY_REVIEW.md), and, if the agent ships in the submitted
+build, the Play policy re-run and Data safety update for provider-bound
+payloads and keys (D108, D111). Closed testing may use these drafts. All
+listing text below carries zero em dashes and no superlative without
+evidence.
 
 ## Title (30 of 30 characters)
 
@@ -50,9 +53,10 @@ Limits to know before you start
 CubbiFile is open source under the Apache-2.0 license.
 ```
 
-## Release notes draft (redo at the actual version bump)
+## Release notes draft (redo at the actual Play version bump)
 
-For the first Play upload of the current code (334 of 500 characters):
+For the first Play upload of the current code (334 of 500 characters;
+the GitHub v1.0.0 release notes live on the GitHub release):
 
 ```text
 First Play release. Run single-file HTML, Python, and hybrid apps offline, each in its own private database. Use CubbiFile Builder prompts with any AI, open example apps from the linked collection, and check upgrades on a copy before you apply them. Python tools now show embedded help, and the library adds grid view and pinned apps.
@@ -94,11 +98,12 @@ questionnaire, attach the review notes, and accept the issued rating.
   reaches one fixed developer repository only, and every file from it
   still passes the confirm sheet.
 
-## Screenshots and feature graphic (to capture before submission)
+## Screenshots and feature graphic (capture before Play submission)
 
-Existing docs/screenshots are 540 by 1230. Recapture real screens at
-1080 by 1920. No APK was built in the D106 round, so capture happens
-with the first Play-track build.
+The repository's current README captures are 1080 by 2460 (9:20.5) from
+the 2026-12-19 CubbiFile 1.0.0 build. Recapture or crop Play-listing
+screenshots at 1080 by 1920 (9:16) on the first Play-track build; do not
+reuse the earlier Monofile-brand captures in archive/screenshots/.
 
 1. Library in grid view with a pinned app and search bar.
 2. CubbiFile Builder home with the New HTML, New Python, and Hybrid tiles.

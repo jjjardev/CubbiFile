@@ -6,6 +6,11 @@ lives in `archive/CHANGELOG.md`. Entries move out of Unreleased at tag time
 
 ## [Unreleased]
 
+- Post-1.0.0 docs/spec sync (D117, spec revision 29 FROZEN): privacy
+  placeholders filled, store listing status/screenshots updated, README
+  open loops and handoff phone state synced; signed release arm64 APK
+  installed and launch smoke-tested on the TECNO KL6.
+
 ## [1.0.0] - 2026-12-19
 
 - First CubbiFile release in this repository: full identity rebrand

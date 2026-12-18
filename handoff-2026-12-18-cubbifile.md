@@ -142,6 +142,11 @@ the rebrand, D114 the hardening/drift alignment, D115 the Monofile export intake
 - External repo jjjardev/monofile-apps renamed to jjjardev/cubbifile-apps.
 - Old jjjardev/Monofile repo: README archived/superseded notice added
   (commit a74be47), description updated, archived on GitHub.
-- Android test phone remains on the debug build (same package, signed
-  with the debug key) so the transferred test library stays intact; the
-  published release APK was signature-verified and checksummed locally.
+- Android test phone was switched to the published signed release arm64
+  APK on 2026-12-19: debug install uninstalled first (signature differs),
+  then cubbifile-v1.0.0-arm64.apk installed (versionName 1.0.0,
+  versionCode 2001 split offset) and launch smoke-tested through the
+  onboarding welcome screen. The debug test library was reset by the
+  install; the old Monofile install and its data remain untouched.
+- Post-release docs/spec sync: D117, spec revision 29 FROZEN; privacy
+  placeholders filled; store listing updated; README open loops synced.
