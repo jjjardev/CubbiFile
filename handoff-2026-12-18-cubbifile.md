@@ -122,3 +122,26 @@ the rebrand, D114 the hardening/drift alignment, D115 the Monofile export intake
 3. Load TAM target-bridge reference before device work; drive with
    `python3 $HOME/.agents/skills/the-artifact-method/scripts/uitap.py`.
 4. Work remaining open loops above; commit locally, never push without being asked.
+
+## Release v1.0.0 (2026-12-19)
+
+- Public repository: https://github.com/jjjardev/CubbiFile (main + annotated tag v1.0.0).
+- Release: https://github.com/jjjardev/CubbiFile/releases/tag/v1.0.0 with
+  cubbifile-v1.0.0.apk (universal, 69.9 MB), cubbifile-v1.0.0-arm64.apk
+  (29.3 MB), cubbifile-v1.0.0.aab (58.8 MB), SHA256SUMS.txt.
+- Signing: new CubbiFile release identity generated 2026-12-19 at
+  ~/.cubbifile-signing/cubbifile-release.jks + passwords.txt (mode 600),
+  backup at ~/Desktop/CubbiFile-Signing-Backup/. Certificate SHA-256:
+  3cd90a973e5e6a1bbecc2b0e2cb2bef5b9e8d22e298f6d40606d3eeda4ecc3cc.
+  Old Monofile signing material was untouched. android/key.properties is
+  gitignored.
+- Spec: revision 28, FROZEN, verify-spec-outputs PASS; D116 records
+  errata + Oracle freeze waivers for D96/OQ-3 on the v1.0.0 GitHub
+  sideload release (Play production gates still stand).
+- Icon/logo/splash: kept identical to Monofile per owner direction.
+- External repo jjjardev/monofile-apps renamed to jjjardev/cubbifile-apps.
+- Old jjjardev/Monofile repo: README archived/superseded notice added
+  (commit a74be47), description updated, archived on GitHub.
+- Android test phone remains on the debug build (same package, signed
+  with the debug key) so the transferred test library stays intact; the
+  published release APK was signature-verified and checksummed locally.
