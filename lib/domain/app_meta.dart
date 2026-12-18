@@ -1,3 +1,4 @@
+import 'ids.dart';
 import 'manifest.dart';
 import 'sql_guard.dart';
 
@@ -351,9 +352,20 @@ class AppMeta {
     'pinned': pinned,
   };
 
+  /// A stored app id becomes a directory name, so only a canonical
+  /// UUID is accepted; a bad entry is treated as corrupt and skipped
+  /// on load (which also keeps the orphan sweep off).
+  static String _requireUuid(Object? v) {
+    final s = v?.toString() ?? '';
+    if (!isUuidShape(s)) {
+      throw const FormatException('stored app id is not a UUID');
+    }
+    return s;
+  }
+
   factory AppMeta.fromJson(Map<String, dynamic> j) => AppMeta(
     pinned: j['pinned'] == true,
-    uuid: j['uuid'] as String,
+    uuid: _requireUuid(j['uuid']),
     manifestId: j['manifestId'] as String?,
     name: j['name'] as String,
     version: (j['version'] ?? '1.0').toString(),

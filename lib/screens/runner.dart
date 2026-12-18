@@ -599,7 +599,11 @@ class _RunnerScreenState extends State<RunnerScreen>
         if (level == 'ping') {
           _lastPing = DateTime.now();
         } else {
-          _log('$level: ${args['message']}');
+          // Bridge strings are unbounded from an installed app:
+          // cap what the host retains for the console.
+          var msg = args['message']?.toString() ?? '';
+          if (msg.length > 16384) msg = '${msg.substring(0, 16384)}...';
+          _log('$level: $msg');
         }
         return {'ok': true};
       case 'db.query':
@@ -1958,6 +1962,10 @@ window.cubbifile = (() => {
                 supportMultipleWindows: false,
                 mixedContentMode: MixedContentMode.MIXED_CONTENT_NEVER_ALLOW,
                 thirdPartyCookiesEnabled: false,
+                // Pinned OFF: the plugin default is true, and no
+                // location permission is declared, so this is
+                // belt-and-braces against a future manifest change.
+                geolocationEnabled: false,
                 cacheEnabled: false,
                 useHybridComposition: true,
               ),

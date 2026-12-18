@@ -102,10 +102,14 @@ String _stripQuotedSpans(String sql, {bool keepCallPosition = false}) {
       final end = _skipQuoted(sql, i);
       if (keepCallPosition && c != "'") {
         var j = end;
-        while (j < sql.length && ' \t\n\r'.contains(sql[j])) {
+        while (j < sql.length && _sqlSpace.contains(sql[j])) {
           j++;
         }
-        if (j < sql.length && sql[j] == '(') {
+        final body = sql.substring(i + 1, end > i + 1 ? end - 1 : i + 1);
+        // Keep call-position identifiers and zero-argument pragma TVFs
+        // (`FROM "pragma_database_list"` executes without parens).
+        if ((j < sql.length && sql[j] == '(') ||
+            body.toLowerCase().startsWith('pragma_')) {
           out.write(sql.substring(i, end));
           i = end;
           continue;
@@ -212,16 +216,24 @@ List<String> splitSqlStatements(String sql) {
         // Only a CREATE TRIGGER body opens a BEGIN block; a plain
         // BEGIN TRANSACTION wrapper must still split on ';'.
         final head = s.substring(start, i).trimLeft().toUpperCase();
-        if (head.startsWith('CREATE') && head.contains('TRIGGER')) {
-          beginDepth++;
-        }
+        if (_createTriggerHead.hasMatch(head)) beginDepth++;
       } else if (w == 'CASE') {
         caseDepth++;
       } else if (w == 'END') {
         if (caseDepth > 0) {
           caseDepth--;
         } else if (beginDepth > 0) {
-          beginDepth--;
+          // Only a real END closes the body: followed by ';', another
+          // END, or the end of the SQL. `end=1` is a column reference.
+          var e = j;
+          while (e < s.length && _sqlSpace.contains(s[e])) {
+            e++;
+          }
+          final nextWord = s.substring(e, (e + 3) > s.length ? s.length : e + 3)
+              .toUpperCase();
+          if (e >= s.length || s[e] == ';' || nextWord == 'END') {
+            beginDepth--;
+          }
         }
       }
       i = j;
@@ -243,26 +255,30 @@ List<String> splitSqlStatements(String sql) {
 /// SQL level (before materialization). The +1 row lets the caller
 /// detect overflow. Semantics (single linear scan, depth-0 only,
 /// quoted spans skipped):
-/// - no LIMIT: `LIMIT cap` appended - or inserted before a bare
-///   top-level OFFSET (SQLite requires LIMIT before OFFSET);
+/// - no LIMIT: `LIMIT cap` appended;
 /// - `LIMIT -1` / negative / >cap: clamped to cap (a caller-supplied
 ///   `LIMIT -1` previously bypassed the cap entirely and materialized
 ///   the whole result before truncation);
 /// - `LIMIT offset, count` form: the count is clamped;
-/// - `LIMIT ?` (bound parameter): substituted with the clamped
-///   literal and the argument dropped via
-///   [capReadStatementForParams]. Without params it still throws
-///   rather than materializing unbounded.
+/// - `LIMIT ?` (bound parameter): the bound value is clamped in place
+///   in the parameter list via [capReadStatementForParams], so no
+///   placeholder is removed or renumbered. A placeholder shared with
+///   another clause is rejected rather than silently changed.
+/// - any LIMIT value that is not a plain token (an expression, subquery,
+///   hex, exponent) fails closed with a [FormatException].
+/// Multi-statement input and NUL characters are rejected.
 String capReadStatement(String sql) =>
     capReadStatementForParams(sql, const []).sql;
 
-/// Params-aware cap: returns the rewritten SQL plus the parameter
-/// list with any LIMIT-bound argument removed (its clamped literal
-/// is inlined). `?NNN` numbered placeholders map to index NNN-1.
+/// Params-aware cap: returns the SQL plus the parameter list with the
+/// LIMIT-bound value clamped in place. `?NNN` numbered placeholders map
+/// to index NNN-1 and a bare `?` gets SQLite's next number.
 ({String sql, List<dynamic> params}) capReadStatementForParams(
   String sql,
   List<dynamic> params,
 ) => _capRead(sql, params);
+
+const String _sqlSpace = ' \t\n\f\r';
 
 ({String sql, List<dynamic> params}) _capRead(
   String sql,
@@ -270,6 +286,14 @@ String capReadStatement(String sql) =>
 ) {
   var s = stripSqlComments(sql).trim();
   if (s.endsWith(';')) s = s.substring(0, s.length - 1).trim();
+  if (s.contains('\u0000')) {
+    // sqlite3_prepare stops at a NUL on some platforms, so a LIMIT after
+    // it would satisfy the guard while the engine runs unbounded.
+    throw const FormatException('NUL characters are not allowed in SQL');
+  }
+  if (stripSqlLiterals(s).contains(';')) {
+    throw const FormatException('one statement at a time');
+  }
   const cap = kMaxBridgeRows + 1;
   int? limitStart;
   int? offsetStart;
@@ -277,12 +301,40 @@ String capReadStatement(String sql) =>
   int? tokStart, tokEnd, tokVal;
   var tokParam = false;
   int? tokParamIndex;
-  var placeholdersSeen = 0;
-  var limitParamOrdinal = 0;
+  // Placeholder numbering exactly as SQLite assigns it: ?NNN uses NNN,
+  // a bare ? gets one more than the largest number assigned so far.
+  final paramIndexAt = <int, int>{}; // '?' position -> 0-based index
+  var maxAssigned = 0;
+  var pi = 0;
+  while (pi < s.length) {
+    final c = s[pi];
+    if (c == "'" || c == '"' || c == '`' || c == '[') {
+      pi = _skipQuoted(s, pi);
+      continue;
+    }
+    if (c == '?') {
+      var q = pi + 1;
+      while (q < s.length) {
+        final u = s[q].codeUnitAt(0);
+        if (u < 0x30 || u > 0x39) break;
+        q++;
+      }
+      if (q > pi + 1) {
+        final n = int.tryParse(s.substring(pi + 1, q)) ?? (maxAssigned + 1);
+        if (n > maxAssigned) maxAssigned = n;
+        paramIndexAt[pi] = n - 1;
+      } else {
+        maxAssigned++;
+        paramIndexAt[pi] = maxAssigned - 1;
+      }
+      pi = q;
+      continue;
+    }
+    pi++;
+  }
   int? parseValue(int from) {
     var p = from;
-    while (p < s.length &&
-        (s[p] == ' ' || s[p] == '\t' || s[p] == '\n' || s[p] == '\r')) {
+    while (p < s.length && _sqlSpace.contains(s[p])) {
       p++;
     }
     if (p >= s.length) return null;
@@ -296,14 +348,11 @@ String capReadStatement(String sql) =>
         q++;
       }
       tokEnd = q;
-      tokParamIndex = q > p + 1
-          ? (int.tryParse(s.substring(p + 1, q)) ?? 1) - 1
-          : placeholdersSeen + limitParamOrdinal;
-      limitParamOrdinal++;
+      tokParamIndex = paramIndexAt[p];
       return q;
     }
     final vStart = p;
-    if (s[p] == '-') p++;
+    if (s[p] == '-' || s[p] == '+') p++;
     var digits = 0;
     while (p < s.length &&
         _isWordChar(s[p]) &&
@@ -345,7 +394,7 @@ String capReadStatement(String sql) =>
       continue;
     }
     if (c == '?') {
-      placeholdersSeen++;
+      // Placeholder numbering was resolved in the pre-pass above.
       i++;
       continue;
     }
@@ -360,7 +409,7 @@ String capReadStatement(String sql) =>
           // Only a LIMIT clause when a value-ish token follows: a
           // column alias (`AS limit`) or identifier stays untouched.
           var p = j;
-          while (p < s.length && ' \t\n\r'.contains(s[p])) {
+          while (p < s.length && _sqlSpace.contains(s[p])) {
             p++;
           }
           final valueish =
@@ -374,7 +423,7 @@ String capReadStatement(String sql) =>
             if (q != null) {
               // Comma form `LIMIT offset, count`: clamp the count.
               var r = q;
-              while (r < s.length && (s[r] == ' ' || s[r] == '\t')) {
+              while (r < s.length && _sqlSpace.contains(s[r])) {
                 r++;
               }
               if (r < s.length && s[r] == ',') {
@@ -388,7 +437,16 @@ String capReadStatement(String sql) =>
             }
           }
         } else if (w == 'OFFSET' && offsetStart == null) {
-          offsetStart = i;
+          // OFFSET is a clause only when a value follows: `AS offset`
+          // or a column named offset must not be mistaken for one.
+          var p = j;
+          while (p < s.length && _sqlSpace.contains(s[p])) {
+            p++;
+          }
+          if (p < s.length &&
+              ('0123456789+-'.contains(s[p]) || s[p] == '?')) {
+            offsetStart = i;
+          }
         }
       }
       i = j;
@@ -422,7 +480,13 @@ String capReadStatement(String sql) =>
       if (val == null || val < 0 || val > cap) {
         // Clamp the bound value in place: rewriting the placeholder
         // and dropping the argument silently rebound every numbered
-        // placeholder after it.
+        // placeholder after it. A placeholder shared with another
+        // clause cannot be clamped without changing that clause too.
+        if (paramIndexAt.values.where((v) => v == idx).length > 1) {
+          throw FormatException(
+            'LIMIT shares bound parameter ?${idx + 1} with another clause; use a literal limit of at most $kMaxBridgeRows',
+          );
+        }
         final newParams = [...params]..[idx] = cap;
         return (sql: s, params: newParams);
       }
@@ -448,6 +512,10 @@ String capReadStatement(String sql) =>
   }
   return (sql: '$s LIMIT $cap', params: params);
 }
+
+final _createTriggerHead = RegExp(
+  r'^CREATE\s+(?:TEMP\s+|TEMPORARY\s+)?TRIGGER\b',
+);
 
 final _firstWord = RegExp(r'^\s*([A-Za-z]+)');
 

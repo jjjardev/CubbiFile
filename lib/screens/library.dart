@@ -645,7 +645,16 @@ class _LibraryScreenState extends State<LibraryScreen> {
     Uint8List bakBytes;
     try {
       produced = await _produceExportFile(meta, withData: true);
-      final plainBytes = await produced.file.readAsBytes();
+      final Uint8List plainBytes;
+      try {
+        plainBytes = await produced.file.readAsBytes();
+      } finally {
+        // The plaintext export was only an intermediate: never leave
+        // it beside the encrypted backup.
+        try {
+          await produced.file.delete();
+        } catch (_) {}
+      }
       if (estimatedBakBytes(plainBytes.length) > kMaxIntakeBytes - 1024) {
         throw const FormatException(
           "This app's saved data is too large to protect in one encrypted backup file.",

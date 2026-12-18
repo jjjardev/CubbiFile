@@ -121,7 +121,11 @@ class CommunityFetcher {
         final resp = await req.close().timeout(remaining);
         if (resp.statusCode >= 300 && resp.statusCode < 400) {
           final loc = resp.headers.value('location');
-          await resp.drain<void>().catchError((_) {});
+          final drainLeft = deadline - overall.elapsed;
+          await resp
+              .drain<void>()
+              .timeout(drainLeft > Duration.zero ? drainLeft : Duration.zero)
+              .catchError((_) {});
           if (loc == null || hop == 3) {
             throw const CommunityFetchException(CommunityFetchKind.badRedirect);
           }

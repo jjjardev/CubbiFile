@@ -340,6 +340,79 @@ void main() {
       expect(e.sql, 'SELECT * FROM t LIMIT ${kMaxBridgeRows + 1} OFFSET ?');
       expect(e.params, [7]);
     });
+    test('LIMIT parameter numbering follows SQLite', () {
+      // A bare ? after ?NNN takes SQLite's next number, not the token count.
+      final a = capReadStatementForParams(
+        'SELECT * FROM t WHERE id=?2 LIMIT ?',
+        [0, 7, -1],
+      );
+      expect(a.sql, 'SELECT * FROM t WHERE id=?2 LIMIT ?');
+      expect(a.params, [0, 7, kMaxBridgeRows + 1]);
+      final b = capReadStatementForParams(
+        'SELECT * FROM t WHERE id=?5 LIMIT ?',
+        [1, 2, 3, 4, 5, 20000],
+      );
+      expect(b.params, [1, 2, 3, 4, 5, kMaxBridgeRows + 1]);
+      // A placeholder shared with another clause is not silently clamped.
+      expect(
+        () => capReadStatementForParams(
+          'SELECT * FROM t WHERE id=?1 LIMIT ?1',
+          [50000],
+        ),
+        throwsFormatException,
+      );
+    });
+    test('OFFSET is a clause only with a value', () {
+      expect(
+        capReadStatement('SELECT 1 AS offset'),
+        'SELECT 1 AS offset LIMIT ${kMaxBridgeRows + 1}',
+      );
+      expect(
+        capReadStatement('SELECT 1 AS offset LIMIT 5 OFFSET 2'),
+        'SELECT 1 AS offset LIMIT 5 OFFSET 2',
+      );
+      expect(
+        capReadStatement('SELECT * FROM t ORDER BY x OFFSET 5'),
+        'SELECT * FROM t ORDER BY x LIMIT ${kMaxBridgeRows + 1} OFFSET 5',
+      );
+    });
+    test('cap rejects NUL and multi-statement input, accepts +N', () {
+      expect(
+        capReadStatement('SELECT * FROM t LIMIT +5'),
+        'SELECT * FROM t LIMIT +5',
+      );
+      expect(
+        () => capReadStatement('SELECT * FROM t\u0000 LIMIT 5'),
+        throwsFormatException,
+      );
+      expect(
+        () => capReadStatement('SELECT * FROM huge; SELECT 2 LIMIT 5'),
+        throwsFormatException,
+      );
+    });
+    test('deny scan sees form-feed and quoted pragma names', () {
+      expect(
+        migrationSqlAllowed('SELECT "readfile"\f(\'/etc/passwd\')'),
+        isFalse,
+      );
+      expect(
+        statementAllowed('SELECT * FROM "pragma_database_list"'),
+        isFalse,
+      );
+      expect(statementAllowed('SELECT * FROM t'), isTrue);
+    });
+    test('trigger body detection ignores begin/end identifiers', () {
+      expect(
+        splitSqlStatements(
+          'CREATE TABLE trigger_log(begin INTEGER); INSERT INTO x VALUES(1);',
+        ),
+        hasLength(2),
+      );
+      final trig = splitSqlStatements(
+        'CREATE TRIGGER tr AFTER INSERT ON t BEGIN UPDATE t SET end=1; END; CREATE TABLE z(y);',
+      );
+      expect(trig, hasLength(2));
+    });
     test('LIMIT expressions fail closed; aliases are left alone', () {
       expect(
         () => capReadStatement('SELECT * FROM t LIMIT 1+10000000'),
@@ -894,7 +967,7 @@ void main() {
 
     test('rev17: AppMeta pinned round-trips', () {
       final a = AppMeta(
-        uuid: 'u1',
+        uuid: '0190f4c8-6a4d-4d0b-9e2b-0e0b1f2c3d4e',
         name: 'Pinned',
         format: 'html',
         source: 't',

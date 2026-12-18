@@ -85,7 +85,13 @@ android {
 // opt-in that CI sets for verification artifacts. Debug builds and
 // local signed releases are unaffected.
 gradle.taskGraph.whenReady {
-    val needsRelease = allTasks.any { it.name.contains("Release") }
+    // Match real release artifact tasks only: `testReleaseUnitTest`
+    // and `lintRelease` must not require the signing opt-in.
+    val needsRelease = allTasks.any {
+        it.name == "assembleRelease" ||
+            it.name == "bundleRelease" ||
+            it.name == "packageRelease"
+    }
     val debugAllowed = System.getenv("CUBBIFILE_ALLOW_DEBUG_SIGNING") == "1"
     if (needsRelease && !keystorePropertiesFile.exists() && !debugAllowed) {
         throw GradleException(

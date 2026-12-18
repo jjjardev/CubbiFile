@@ -21,7 +21,7 @@ CubbiFile: single-file AI apps
 Run single-file HTML and Python apps from any AI offline, with private storage.
 ```
 
-## Full description (2243 of 4000 characters)
+## Full description (2270 of 4000 characters)
 
 ```text
 CubbiFile runs single-file apps on your Android phone.
@@ -52,7 +52,7 @@ CubbiFile is open source under the Apache-2.0 license.
 
 ## Release notes draft (redo at the actual version bump)
 
-For the first Play upload of the current code (333 of 500 characters):
+For the first Play upload of the current code (334 of 500 characters):
 
 ```text
 First Play release. Run single-file HTML, Python, and hybrid apps offline, each in its own private database. Use CubbiFile Builder prompts with any AI, open example apps from the linked collection, and check upgrades on a copy before you apply them. Python tools now show embedded help, and the library adds grid view and pinned apps.

@@ -42,7 +42,9 @@ bool isStoreUri(Uri u) {
   if (u.scheme != 'https' || u.port != 443) return false;
   if (u.host == 'api.github.com') {
     const base = '/repos/jjjardev/cubbifile-apps/contents/apps';
-    return u.path == base || u.path.startsWith('$base/');
+    final ref = u.queryParameters['ref'];
+    return (ref == null || ref == kCommunityCatalogRef) &&
+        (u.path == base || u.path.startsWith('$base/'));
   }
   if (u.host == 'raw.githubusercontent.com') {
     // Path shape: /<owner>/<repo>/<ref>/apps/<slug>/<file>. The ref

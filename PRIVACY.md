@@ -78,7 +78,7 @@ rules.
 
 ### Create with AI using your own provider key (optional)
 
-This section applies only in a build where the create-with-AI dialog is enabled. The 2026-12-15 prototype enables New HTML only. Improve, Convert, New Python, and Hybrid agent flows are not built in the prototype, and no agent flow runs unless you start it.
+This section applies only in a build where an AI action is enabled. AI actions are offered in the New dialogs (HTML, Python, Hybrid), in Improve (which also backs Optimize and Restyle), in Convert for HTML files, and in Fix for an HTML app's console errors; custom prompts stay copy-only. No AI action runs unless you start it.
 
 If you tap create, choose a provider and model, and tap send, CubbiFile sends one HTTPS request to the provider endpoint shown in the dialog. The request contains: your API key in the request header, the exact prompt text shown to you in the payload preview, your idea or description text, and the model settings you chose (including thinking and max token settings for supported providers). CubbiFile shows the payload preview before every send. If checks fail, CubbiFile may send the prompt plus the host check errors back to the same provider, up to 2 repair rounds. The provider receives and processes that content under the provider terms and privacy policy you agreed to with the provider. CubbiFile has no server in this path, keeps no copy of the payload, and cannot delete data at the provider. Revoke or rotate your key at the provider if you want it to stop working.
 

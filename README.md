@@ -146,17 +146,20 @@ it): `storePassword`, `keyPassword`, `keyAlias`, `storeFile`.
 
 ## Status
 
-Verified on a real device (TECNO KL6, Android 14): HTML, Python
-CLI/UI, and hybrid apps all run offline with private databases and safe
-upgrades. This repository starts the CubbiFile 1.0.0 line: no tagged
+Verified on a real device (TECNO KL6, Android 14) before the rebrand:
+HTML, Python CLI/UI, and hybrid apps all run offline with private
+databases and safe upgrades (receipt in `archive/VERIFICATION.md`; no
+device test has been run on the CubbiFile identity yet). This repository starts the CubbiFile 1.0.0 line: no tagged
 releases yet. Example apps live in the separate CubbiFile Apps collection
 (jjjardev/cubbifile-apps). Nothing is bundled in the APK (D92). Not yet
-on Google Play: name clearance (OQ-3), Play closed testing, and the
-one-time Pro billing (D88) are the remaining launch gates.
+on Google Play: name clearance (OQ-3), the Data safety form and public
+privacy policy, Play policy review, closed testing, and the one-time Pro
+billing (D88) are the remaining launch gates.
 
-Agent note (D108 with D110/D111/D112): every Builder flow
-offers an optional Create with AI here /
-Improve with AI here route beside the copy-prompt default. You
+Agent note (D108 with D110/D111/D112): the New dialogs (HTML, Python,
+Hybrid), Improve (also Optimize and Restyle), Convert for HTML files,
+and console Fix for HTML apps offer an optional AI route beside the
+copy-prompt default; custom prompts stay copy-only. You
 bring your own provider key (DeepSeek preset: deepseek-flash,
 thinking configurable with defaults on/high; API docs checked
 2026-12-15); saved keys persist only as Android Keystore encrypted

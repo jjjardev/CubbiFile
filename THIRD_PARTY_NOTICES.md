@@ -28,7 +28,8 @@ CubbiFile is licensed under Apache-2.0 (see LICENSE). Bundled components:
 - path_provider, share_plus, file_picker, crypto: BSD/MIT as
   published on pub.dev
 - dynamic_color 1.7.0: Apache-2.0 (Material You dynamic colour)
-- encrypt 5.0.3 + pointycastle: BSD-3-Clause (AES-GCM for encrypted backups)
+- encrypt 5.0.3: BSD-3-Clause; pointycastle 3.9.1: MIT (Bouncy Castle
+  licence) (AES-GCM for encrypted backups)
 
 ## Android platform
 

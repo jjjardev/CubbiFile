@@ -374,7 +374,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
       return;
     }
     final password = await _askMovePassword(confirm: false);
-    if (password == null || !mounted) return;
+    if (password == null || !mounted) {
+      // Cancelling the password prompt must not leave the copied
+      // bundle in the cache forever.
+      try {
+        await bundleFile.delete();
+      } catch (_) {}
+      return;
+    }
     final staging = Directory('${dir.path}/move-staging-$stamp');
     try {
       final plain = await _withBusy('Opening move file', () async {

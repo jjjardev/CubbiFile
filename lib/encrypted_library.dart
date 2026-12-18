@@ -510,9 +510,11 @@ Future<File> decryptLibraryBundle(
       throw const FormatException('Not a CubbiFile move file');
     }
     final bundleUuid = header['bundleUuid']?.toString() ?? '';
-    final iterations = (header['iterations'] as num?)?.toInt() ?? -1;
-    final plainSize = (header['plainSize'] as num?)?.toInt() ?? -1;
-    final chunkSize = (header['chunkSize'] as num?)?.toInt() ?? -1;
+    int numField(String k) =>
+        header[k] is num ? (header[k] as num).toInt() : -1;
+    final iterations = numField('iterations');
+    final plainSize = numField('plainSize');
+    final chunkSize = numField('chunkSize');
     if (bundleUuid.isEmpty ||
         iterations < 1000 ||
         iterations > 2000000 ||
@@ -524,6 +526,9 @@ Future<File> decryptLibraryBundle(
     try {
       salt = base64Decode(header['salt'].toString());
     } catch (_) {
+      throw const FormatException('Move file header is damaged');
+    }
+    if (salt.length != 16) {
       throw const FormatException('Move file header is damaged');
     }
     await raf.setPosition(nl + 1);
@@ -566,6 +571,13 @@ Future<File> decryptLibraryBundle(
           }
           await out.writeFrom(plain);
           written += plain.length;
+          if (written > plainSize) {
+            // The header size is not authenticated: never write more
+            // plaintext than it declares.
+            throw const FormatException(
+              'Move file is larger than its header says',
+            );
+          }
           prevHash = _hashFrame(nonce, cipher);
           index++;
         }
@@ -612,8 +624,16 @@ Future<(LibraryManifest, int)> readLibraryPlainManifest(File plainFile) async {
 }
 
 Future<Uint8List> _readSlice(File plainFile, int offset, int len) async {
+  // Offsets and lengths come from the (sender-controlled) manifest:
+  // a negative length used to slip past the short-read check.
+  if (offset < 0 || len < 0) {
+    throw const FormatException('Move file payload is damaged');
+  }
   final raf = await plainFile.open();
   try {
+    if (offset + len > await raf.length()) {
+      throw const FormatException('Move file payload is truncated');
+    }
     await raf.setPosition(offset);
     final bytes = await _readN(raf, len);
     if (bytes.length < len) {
@@ -699,13 +719,15 @@ Future<(int, List<String>)> applyLibraryMove(
         final target = dest;
         await store.quiesceApp(target.uuid);
         try {
-          await store.takeSnapshot(target, 'premove');
-          await store.writeCodeAtomically(target, code);
+          // 'preupgrade' keeps the snapshot reachable from the rollback
+          // UI; the install is verified before the swap, and the code is
+          // written only after it succeeds.
+          await store.takeSnapshot(target, 'preupgrade');
           await store.installFreshDb(target, parsed, dbBytes, e.schemaVersion);
+          await store.writeCodeAtomically(target, code);
           target.version = parsed?.version ?? e.version;
           target.format = e.format;
           target.manifestId = parsed?.id ?? e.manifestId;
-          target.schemaVersion = parsed?.schemaVersion ?? e.schemaVersion;
           target.contentHash = e.codeSha256;
         } finally {
           store.unquiesceApp(target.uuid);
@@ -724,6 +746,9 @@ Future<(int, List<String>)> applyLibraryMove(
         // segment that is not a canonical UUID.
         if (!isUuidShape(uuid)) {
           throw const FormatException('move file has an invalid app id');
+        }
+        if (store.apps.any((a) => a.uuid == uuid)) {
+          throw const FormatException('move file lists the same app twice');
         }
         final suffix = item.action == MoveAction.forkCopy
             ? '(from other phone)'

@@ -101,6 +101,11 @@ class HistoryNode {
     if (id.isEmpty || codeHash.isEmpty) {
       throw const FormatException('history node: missing id/codeHash');
     }
+    // The id becomes a file name (history/<id>.db); keep it a single
+    // plain path segment.
+    if (!RegExp(r'^[A-Za-z0-9_-]+$').hasMatch(id)) {
+      throw const FormatException('history node: unsafe id');
+    }
     int asInt(Object? v) =>
         v is num ? v.toInt() : int.tryParse('${v ?? ''}') ?? 0;
     HistoryReason reasonOf(Object? v) {

@@ -465,6 +465,12 @@ class CubbiFileStore {
     // it must never run on a partial or unreadable library: a corrupt
     // library.json would otherwise wipe every app.
     var libraryClean = true;
+    // Uncertainty is persisted: a later save rewrites library.json
+    // without the skipped entries, which would make the next launch
+    // look clean and sweep their directories. The marker keeps the
+    // sweep off until a human resolves the library.
+    final uncertainMarker = File('${root.path}/library-uncertain');
+    final uncertainSeen = await uncertainMarker.exists();
     if (await _libraryFile.exists()) {
       Future<List<AppMeta>?> tryLoad(File f) async {
         try {
@@ -516,6 +522,19 @@ class CubbiFileStore {
         }
       }
       if (loaded != null) apps.addAll(loaded);
+    } else {
+      // A missing index is not a clean library: a partial restore or a
+      // lost file would otherwise let the sweep delete every app dir.
+      var suspect = await File('${_libraryFile.path}.bak').exists();
+      if (!suspect) {
+        await for (final e in root.list()) {
+          if (e is Directory && isUuidShape(e.path.split('/').last)) {
+            suspect = true;
+            break;
+          }
+        }
+      }
+      if (suspect) libraryClean = false;
     }
     // Crash-safe upgrade reconciliation: finish rolling
     // back any upgrade that died mid-swap before touching anything else.
@@ -525,12 +544,19 @@ class CubbiFileStore {
     for (final a in apps) {
       await ensureGenesis(a);
     }
-    if (libraryClean) {
+    if (libraryClean && !uncertainSeen) {
       await _sweepOrphans();
     } else {
+      try {
+        await uncertainMarker.writeAsString('1', flush: true);
+      } catch (_) {}
+      // Still clean stray temp files inside known app dirs, but never
+      // delete an unreferenced app dir while the library is uncertain.
+      await _sweepOrphans(deleteUnknown: false);
       debugPrint(
-        'cubbifile library: orphan sweep skipped because the library '
-        'had load errors (app data preserved)',
+        'cubbifile library: orphan sweep limited because the library '
+        'was uncertain (app data preserved; delete '
+        '${uncertainMarker.path} after a manual repair)',
       );
     }
     await Future.wait(
@@ -554,7 +580,7 @@ class CubbiFileStore {
   /// failed-install leftovers, and stray temp files from interrupted
   /// snapshots/upgrades. Runs at init after reconcile, so a
   /// "deleted" app never retains its database forever.
-  Future<void> _sweepOrphans() async {
+  Future<void> _sweepOrphans({bool deleteUnknown = true}) async {
     try {
       final keep = apps.map((a) => a.uuid).toSet();
       await for (final e in root.list()) {
@@ -562,6 +588,7 @@ class CubbiFileStore {
         final name = e.path.split('/').last;
         if (name == 'exports') continue;
         if (!keep.contains(name)) {
+          if (!deleteUnknown) continue;
           try {
             await e.delete(recursive: true);
           } catch (_) {}
@@ -1409,61 +1436,60 @@ class CubbiFileStore {
       if (!headOk) {
         throw const FormatException('Corrupt embedded data (not a database)');
       }
-      await f.writeAsBytes(embeddedDb);
-      final embeddedProblems = await fileIntegrityProblems(f);
-      if (embeddedProblems.isNotEmpty) {
+      // Stage the candidate beside the live DB, verify and migrate it
+      // there, and swap it in only on success: a rejected candidate
+      // must never truncate the app's existing database.
+      final tmp = File('${f.path}.install-tmp');
+      try {
+        await tmp.writeAsBytes(embeddedDb, flush: true);
+        final embeddedProblems = await fileIntegrityProblems(tmp);
+        if (embeddedProblems.isNotEmpty) {
+          throw FormatException(
+            'Corrupt embedded data (${embeddedProblems.first})',
+          );
+        }
+        if (manifest != null && manifest.schemaVersion > embeddedSchema) {
+          if (!chainComplete(
+            manifest.migrations,
+            embeddedSchema,
+            manifest.schemaVersion,
+          )) {
+            // Never stamp a target schema the chain does not reach.
+            throw FormatException(
+              'Migration chain must be complete from version $embeddedSchema to ${manifest.schemaVersion}',
+            );
+          }
+          final plan = planMigrations(
+            manifest.migrations,
+            embeddedSchema,
+            manifest.schemaVersion,
+          );
+          // A separate connection: the candidate is a different file
+          // from the store's live handle.
+          final db = await openDatabase(tmp.path);
+          try {
+            await runChain(db, plan);
+            final afterProblems = await integrityProblems(db);
+            if (afterProblems.isNotEmpty) {
+              throw FormatException(
+                'Embedded data failed its integrity check after migration (${afterProblems.first})',
+              );
+            }
+          } finally {
+            await db.close();
+          }
+          a.schemaVersion = manifest.schemaVersion;
+        } else {
+          a.schemaVersion = embeddedSchema;
+        }
+      } catch (_) {
         try {
-          await f.delete();
+          await tmp.delete();
         } catch (_) {}
-        throw FormatException(
-          'Corrupt embedded data (${embeddedProblems.first})',
-        );
+        rethrow;
       }
-      if (manifest != null && manifest.schemaVersion > embeddedSchema) {
-        if (!chainComplete(
-          manifest.migrations,
-          embeddedSchema,
-          manifest.schemaVersion,
-        )) {
-          // Never stamp a target schema the chain does not reach.
-          try {
-            await f.delete();
-          } catch (_) {}
-          throw FormatException(
-            'Migration chain must be complete from version $embeddedSchema to ${manifest.schemaVersion}',
-          );
-        }
-        final plan = planMigrations(
-          manifest.migrations,
-          embeddedSchema,
-          manifest.schemaVersion,
-        );
-        final db = await dbFor(a);
-        try {
-          await runChain(db, plan);
-        } catch (_) {
-          // A denied or failed migration must not leave the just-
-          // written candidate DB open (or on disk) over the old one.
-          await closeDb(a.uuid);
-          try {
-            await f.delete();
-          } catch (_) {}
-          rethrow;
-        }
-        final afterProblems = await integrityProblems(db);
-        if (afterProblems.isNotEmpty) {
-          await closeDb(a.uuid);
-          try {
-            await f.delete();
-          } catch (_) {}
-          throw FormatException(
-            'Embedded data failed its integrity check after migration (${afterProblems.first})',
-          );
-        }
-        a.schemaVersion = manifest.schemaVersion;
-      } else {
-        a.schemaVersion = embeddedSchema;
-      }
+      await closeDb(a.uuid);
+      await tmp.rename(f.path);
       return;
     }
     if (await f.exists()) await f.delete();
@@ -2106,6 +2132,10 @@ class CubbiFileStore {
 
   Future<void> reconcileUpgradeIntents() async {
     var reconciled = false;
+    // Journals are deleted only after the reconciled metadata is
+    // durably saved: a crash or a full disk in between must leave the
+    // journal for another attempt.
+    final reconciledJournals = <File>[];
     for (final a in apps) {
       final f = intentFile(a);
       if (!await f.exists()) continue;
@@ -2136,7 +2166,7 @@ class CubbiFileStore {
             final tm = (j['targetMeta'] as Map?)?.cast<String, dynamic>();
             final pm = (j['meta'] as Map?)?.cast<String, dynamic>();
             a.version = tm?['version']?.toString() ?? a.version;
-            a.manifestId = tm?['manifestId']?.toString();
+            a.manifestId = tm?['manifestId']?.toString() ?? a.manifestId;
             a.format = tm?['format']?.toString() ?? a.format;
             if (includeData) {
               a.schemaVersion =
@@ -2231,13 +2261,16 @@ class CubbiFileStore {
       } catch (e) {
         debugPrint('cubbifile: upgrade-intent reconcile failed: $e');
       }
-      if (done) {
+      if (done) reconciledJournals.add(f);
+    }
+    if (reconciled) {
+      await save();
+      for (final f in reconciledJournals) {
         try {
           await f.delete();
         } catch (_) {}
       }
     }
-    if (reconciled) await save();
   }
 
   /// Staged delete: metadata removed now, files kept

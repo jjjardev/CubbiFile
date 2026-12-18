@@ -41,7 +41,9 @@ are deliberate and attributed, never silent.
   an explicit waiver. If reality contradicts a frozen spec, record a deliberate
   amendment decision; never change it silently.
 - Stage 0/1 artifacts live at `spec/spec.md`, `spec/decisions.md`, and
-  `spec/open-questions.md`. The decision log is append-only; never rewrite it.
+  `spec/open-questions.md`. The decision log is append-only; never rewrite it
+  (D113 records the one rebrand normalization of brand tokens; future entries
+  stay append-only).
 - Keep prompts as pointers. Context belongs in files: this spec, this AGENTS.md,
   committed docs, not in chat.
 - Prefer small, honest commits with conventional messages.
