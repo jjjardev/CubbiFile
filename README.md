@@ -33,10 +33,12 @@ your file to the provider you choose, only when you tap send.
 <table>
   <tr>
     <td><img src="docs/screenshots/library.png" alt="CubbiFile library with installed apps" width="260"></td>
+    <td><img src="docs/screenshots/running-weather.png" alt="An app running in CubbiFile with saved data and live weather" width="260"></td>
     <td><img src="docs/screenshots/builder.png" alt="CubbiFile Builder prompt kit" width="260"></td>
   </tr>
   <tr>
     <td align="center">Library</td>
+    <td align="center">Running an app</td>
     <td align="center">CubbiFile Builder prompts</td>
   </tr>
 </table>
@@ -68,6 +70,10 @@ your file to the provider you choose, only when you tap send.
   (fresh AI chat) or prompt+log (same AI chat) for debugging with any AI.
 - **Full screen mode**, captured library thumbnails, notifications,
   system share-sheet/uri intake, export with or without embedded data.
+- **Previous-build exports**: app files exported from the old Monofile
+  build are converted on import (manifest, schema, network declarations,
+  embedded saved data and bridge calls), so existing apps can be brought
+  into CubbiFile; old libraries, keys and backups still do not migrate.
 
 ## First use
 
@@ -138,7 +144,8 @@ it): `storePassword`, `keyPassword`, `keyAlias`, `storeFile`.
 - Example apps (incl. Isekai Indexer) live in the separate
   [cubbifile-apps](https://github.com/jjjardev/cubbifile-apps)
   collection; the empty library points there
-- `docs/screenshots/`: README screenshots (real device captures)
+- `docs/screenshots/`: README screenshots (fresh CubbiFile device
+  captures; the earlier Monofile-brand captures are in `archive/screenshots/`)
 - `examples/anime-organizer.html`: worked example app
 - `archive/`: pre-rebrand documents (acceptance record, policy review,
   research, changelog, handoffs), kept as history and not part of the
@@ -146,17 +153,20 @@ it): `storePassword`, `keyPassword`, `keyAlias`, `storeFile`.
 
 ## Status
 
-Verified on a real device (TECNO KL6, Android 14) before the rebrand:
-HTML, Python CLI/UI, and hybrid apps all run offline with private
-databases and safe upgrades (receipt in `archive/VERIFICATION.md`; no
-device test has been run on the CubbiFile identity yet). This repository starts the CubbiFile 1.0.0 line: no tagged
-releases yet. Example apps live in the separate CubbiFile Apps collection
+Verified on a real device (TECNO KL6, Android 14) on the CubbiFile 1.0.0
+identity: HTML, Python and hybrid apps run with private databases; upgrades
+and rollback keep saved data; encrypted backup export/restore round-trips;
+and twelve real apps (including Hinigaran Daily Weather, smoltome, Focus
+Board and Isekai Index) were transferred from the previous Monofile build
+and launched with their saved data. The pre-rebrand acceptance record is in
+`archive/VERIFICATION.md`. This repository starts the CubbiFile 1.0.0 line:
+no tagged releases yet. Example apps live in the separate CubbiFile Apps collection
 (jjjardev/cubbifile-apps). Nothing is bundled in the APK (D92). Not yet
 on Google Play: name clearance (OQ-3), the Data safety form and public
 privacy policy, Play policy review, closed testing, and the one-time Pro
 billing (D88) are the remaining launch gates.
 
-Agent note (D108 with D110/D111/D112): the New dialogs (HTML, Python,
+Agent note (D108 with D110/D111/D112/D114): the New dialogs (HTML, Python,
 Hybrid), Improve (also Optimize and Restyle), Convert for HTML files,
 and console Fix for HTML apps offer an optional AI route beside the
 copy-prompt default; custom prompts stay copy-only. You
@@ -178,6 +188,9 @@ measured advantage over the copy-paste flow is claimed yet.
 
 ## Open loops
 
+- Device-pass open loops (2026-12-19): move-file receive/apply,
+  multi-file `ACTION_SEND_MULTIPLE` intake, notification prompts and
+  pinned-shortcut open intents were not device-tested.
 - AC-2 (20-tester beta, ≥80% first-try): not yet run; no `n` to report.
   (PT-1 receipt recorded 2026-12-14: 5 cold runs, tap-to-interactive
   median 516 ms, max 702 ms. AC-8 device loop recorded: export with
