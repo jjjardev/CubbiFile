@@ -16,6 +16,7 @@ import 'package:share_plus/share_plus.dart';
 import 'package:sqflite/sqflite.dart';
 
 import '../agent_service.dart';
+import '../dialog_owner.dart';
 import '../csp.dart';
 import '../export_block.dart';
 import '../models.dart';
@@ -1247,64 +1248,66 @@ class _RunnerScreenState extends State<RunnerScreen>
     _log('copy-for-AI tapped full=$full');
     // Optional user message collected first, so every copied prompt ends
     // with the user's own description slot filled in (standard format).
-    final msgController = TextEditingController();
     final userMessage = await showDialog<String>(
       context: dialogContext ?? context,
-      builder: (ctx) => AlertDialog(
-        title: Text(
-          full
-              ? 'New AI chat: file + prompt + log'
-              : 'Same AI chat: prompt + log',
-        ),
-        // Scrollable at large text scales: the former fixed
-        // 170dp box overflowed at 2x font scale.
-        content: SizedBox(
-          width: dialogWidth(ctx),
-          child: ConstrainedBox(
-            constraints: BoxConstraints(
-              maxHeight: dialogMaxHeight(ctx, fraction: 0.85),
-            ),
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text(
-                    'Optional: describe what you were doing when this happened, and what you want fixed. It goes at the end of the copied prompt.',
-                  ),
-                  const SizedBox(height: AppSpacing.md),
-                  SizedBox(
-                    height: 120,
-                    child: TextField(
-                      controller: msgController,
-                      maxLines: null,
-                      expands: true,
-                      autofocus: true,
-                      decoration: const InputDecoration(
-                        labelText: 'What happened (optional)',
-                        hintText: 'e.g. It crashes when I tap Add…',
-                        border: OutlineInputBorder(),
+      builder: (ctx) => DialogOwner<TextEditingController>(
+        create: TextEditingController.new,
+        dispose: (msgController) => msgController.dispose(),
+        builder: (ctx, msgController) => AlertDialog(
+          title: Text(
+            full
+                ? 'New AI chat: file + prompt + log'
+                : 'Same AI chat: prompt + log',
+          ),
+          // Scrollable at large text scales: the former fixed
+          // 170dp box overflowed at 2x font scale.
+          content: SizedBox(
+            width: dialogWidth(ctx),
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                maxHeight: dialogMaxHeight(ctx, fraction: 0.85),
+              ),
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Optional: describe what you were doing when this happened, and what you want fixed. It goes at the end of the copied prompt.',
+                    ),
+                    const SizedBox(height: AppSpacing.md),
+                    SizedBox(
+                      height: 120,
+                      child: TextField(
+                        controller: msgController,
+                        maxLines: null,
+                        expands: true,
+                        autofocus: true,
+                        decoration: const InputDecoration(
+                          labelText: 'What happened (optional)',
+                          hintText: 'e.g. It crashes when I tap Add…',
+                          border: OutlineInputBorder(),
+                        ),
                       ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
           ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, msgController.text),
+              child: const Text('Copy for AI'),
+            ),
+          ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, msgController.text),
-            child: const Text('Copy for AI'),
-          ),
-        ],
       ),
     );
-    msgController.dispose();
     _log(
       'copy-for-AI dialog result: ${userMessage == null ? 'cancelled' : 'message=${userMessage.length} chars'}',
     );
@@ -1367,73 +1370,75 @@ class _RunnerScreenState extends State<RunnerScreen>
     var frozenLog = '';
     var frozenTruncated = false;
     var frozenCount = 0;
-    final msgController = TextEditingController();
     final userMessage = await showDialog<String>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text('Fix ${app.name} with AI here'),
-        content: SizedBox(
-          width: dialogWidth(ctx),
-          child: ConstrainedBox(
-            constraints: BoxConstraints(
-              maxHeight: dialogMaxHeight(ctx, fraction: 0.85),
-            ),
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text(
-                    'CubbiFile sends the app file, the prompt, and the full console log to your provider. CubbiFile checks the fix file before you update the app.',
-                  ),
-                  const SizedBox(height: AppSpacing.md),
-                  SizedBox(
-                    height: 120,
-                    child: TextField(
-                      controller: msgController,
-                      maxLines: null,
-                      expands: true,
-                      autofocus: true,
-                      decoration: const InputDecoration(
-                        labelText: 'What happened (optional)',
-                        hintText: 'e.g. It crashes when I tap Add...',
-                        border: OutlineInputBorder(),
-                      ),
+      builder: (ctx) => DialogOwner<TextEditingController>(
+        create: TextEditingController.new,
+        dispose: (msgController) => msgController.dispose(),
+        builder: (ctx, msgController) => AlertDialog(
+          title: Text('Fix ${app.name} with AI here'),
+          content: SizedBox(
+            width: dialogWidth(ctx),
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                maxHeight: dialogMaxHeight(ctx, fraction: 0.85),
+              ),
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'CubbiFile sends the app file, the prompt, and the full console log to your provider. CubbiFile checks the fix file before you update the app.',
                     ),
-                  ),
-                  if (_consoleTruncated)
-                    Padding(
-                      padding: const EdgeInsets.only(top: AppSpacing.sm),
-                      child: Text(
-                        'Log truncated: only the most recent 500 lines are included; earlier lines were dropped.',
-                        style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
-                          color: Theme.of(ctx).colorScheme.error,
+                    const SizedBox(height: AppSpacing.md),
+                    SizedBox(
+                      height: 120,
+                      child: TextField(
+                        controller: msgController,
+                        maxLines: null,
+                        expands: true,
+                        autofocus: true,
+                        decoration: const InputDecoration(
+                          labelText: 'What happened (optional)',
+                          hintText: 'e.g. It crashes when I tap Add...',
+                          border: OutlineInputBorder(),
                         ),
                       ),
                     ),
-                ],
+                    if (_consoleTruncated)
+                      Padding(
+                        padding: const EdgeInsets.only(top: AppSpacing.sm),
+                        child: Text(
+                          'Log truncated: only the most recent 500 lines are included; earlier lines were dropped.',
+                          style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
+                            color: Theme.of(ctx).colorScheme.error,
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
               ),
             ),
           ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () {
+                frozenLog = consoleLogSnapshot(_console, _consoleTruncated);
+                frozenTruncated = _consoleTruncated;
+                frozenCount = _console.length;
+                Navigator.pop(ctx, msgController.text);
+              },
+              child: const Text('Fix with AI here'),
+            ),
+          ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () {
-              frozenLog = consoleLogSnapshot(_console, _consoleTruncated);
-              frozenTruncated = _consoleTruncated;
-              frozenCount = _console.length;
-              Navigator.pop(ctx, msgController.text);
-            },
-            child: const Text('Fix with AI here'),
-          ),
-        ],
       ),
     );
-    msgController.dispose();
     if (userMessage == null || !mounted) return;
     final effectiveMessage = userMessage.trim().isEmpty
         ? 'Fix the failure shown in the console log below. Change nothing else.'

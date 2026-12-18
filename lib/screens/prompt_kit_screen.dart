@@ -9,6 +9,7 @@ import 'package:flutter/services.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../agent_service.dart';
+import '../dialog_owner.dart';
 import '../models.dart';
 import '../prefs.dart';
 import '../prompt_kit.dart';
@@ -1189,320 +1190,359 @@ class _PromptKitScreenState extends State<PromptKitScreen> {
 
   Future<void> _convert() async {
     if (!mounted) return;
-    final qnaNotifier = ValueNotifier<bool>(widget.store.prefs.qnaMode);
-    final sourceController = TextEditingController();
-    final notesController = TextEditingController();
     var route = _NewAppRoute.copy;
-    final proceedResult = await showDialog<({bool proceed, bool useAgent})>(
+    final proceedResult = await showDialog<({bool proceed, bool useAgent, String source, String notes, bool qna})>(
       context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDialogState) => AlertDialog(
-          title: const Text('Convert a file to CubbiFile'),
-          content: SizedBox(
-            width: dialogWidth(ctx),
-            child: ConstrainedBox(
-              constraints: BoxConstraints(
-                maxHeight: dialogMaxHeight(ctx, fraction: 0.85),
-              ),
-              child: SingleChildScrollView(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text(
-                      'Paste the complete existing .html/.htm, .py, .txt or hybrid file, choose it from your files, or paste from the clipboard. It goes into the prompt for the AI, which rewrites it in CubbiFile format. Some features cannot carry over (local servers, sockets, remote fonts/images); the AI must list anything it drops or reshapes in its CHECK notes. Existing saved data does not transfer - the converted app starts empty.',
-                    ),
-                    const SizedBox(height: AppSpacing.md),
-                    Wrap(
-                      spacing: AppSpacing.sm,
-                      runSpacing: AppSpacing.sm,
+      builder: (ctx) => DialogOwner<(TextEditingController, TextEditingController, ValueNotifier<bool>)>(
+        create: () => (
+          TextEditingController(),
+          TextEditingController(),
+          ValueNotifier<bool>(widget.store.prefs.qnaMode),
+        ),
+        dispose: (owned) {
+          owned.$1.dispose();
+          owned.$2.dispose();
+          owned.$3.dispose();
+        },
+        builder: (ctx, owned) {
+          final sourceController = owned.$1;
+          final notesController = owned.$2;
+          final qnaNotifier = owned.$3;
+          return StatefulBuilder(
+            builder: (ctx, setDialogState) => AlertDialog(
+              title: const Text('Convert a file to CubbiFile'),
+              content: SizedBox(
+                width: dialogWidth(ctx),
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(
+                    maxHeight: dialogMaxHeight(ctx, fraction: 0.85),
+                  ),
+                  child: SingleChildScrollView(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        OutlinedButton.icon(
-                          icon: const Icon(Icons.folder_open),
-                          label: const Text('Choose file'),
-                          onPressed: () async {
-                            final picked = await FilePicker.pickFiles(
-                              type: FileType.custom,
-                              allowedExtensions: ['html', 'htm', 'py', 'txt'],
-                            );
-                            if (picked.isEmpty || !ctx.mounted) return;
-                            final messenger = ScaffoldMessenger.of(ctx);
-                            final f = picked.single;
-                            // Streamed 32 MiB cap, counted during the read
-                            // Same bound as every intake path.
-                            final Uint8List bytes;
-                            if (f.path != null) {
-                              final out = BytesBuilder(copy: false);
-                              var total = 0;
-                              await for (final chunk in File(
-                                f.path!,
-                              ).openRead()) {
-                                total += chunk.length;
-                                if (total > kMaxIntakeBytes) {
+                        const Text(
+                          'Paste the complete existing .html/.htm, .py, .txt or hybrid file, choose it from your files, or paste from the clipboard. It goes into the prompt for the AI, which rewrites it in CubbiFile format. Some features cannot carry over (local servers, sockets, remote fonts/images); the AI must list anything it drops or reshapes in its CHECK notes. Existing saved data does not transfer - the converted app starts empty.',
+                        ),
+                        const SizedBox(height: AppSpacing.md),
+                        Wrap(
+                          spacing: AppSpacing.sm,
+                          runSpacing: AppSpacing.sm,
+                          children: [
+                            OutlinedButton.icon(
+                              icon: const Icon(Icons.folder_open),
+                              label: const Text('Choose file'),
+                              onPressed: () async {
+                                final picked = await FilePicker.pickFiles(
+                                  type: FileType.custom,
+                                  allowedExtensions: [
+                                    'html',
+                                    'htm',
+                                    'py',
+                                    'txt',
+                                  ],
+                                );
+                                if (picked.isEmpty || !ctx.mounted) return;
+                                final messenger = ScaffoldMessenger.of(ctx);
+                                final f = picked.single;
+                                // Streamed 32 MiB cap, counted during the read
+                                // Same bound as every intake path.
+                                final Uint8List bytes;
+                                if (f.path != null) {
+                                  final out = BytesBuilder(copy: false);
+                                  var total = 0;
+                                  await for (final chunk in File(
+                                    f.path!,
+                                  ).openRead()) {
+                                    total += chunk.length;
+                                    if (total > kMaxIntakeBytes) {
+                                      messenger.showSnackBar(
+                                        const SnackBar(
+                                          content: Text(
+                                            'That file is larger than the 32 MB limit.',
+                                          ),
+                                        ),
+                                      );
+                                      return;
+                                    }
+                                    out.add(chunk);
+                                  }
+                                  bytes = out.takeBytes();
+                                } else {
+                                  bytes = await f.readAsBytes();
+                                  if (bytes.length > kMaxIntakeBytes) {
+                                    messenger.showSnackBar(
+                                      const SnackBar(
+                                        content: Text(
+                                          'That file is larger than the 32 MB limit.',
+                                        ),
+                                      ),
+                                    );
+                                    return;
+                                  }
+                                }
+                                final String text;
+                                try {
+                                  text = utf8.decode(bytes);
+                                } catch (_) {
                                   messenger.showSnackBar(
                                     const SnackBar(
                                       content: Text(
-                                        'That file is larger than the 32 MB limit.',
+                                        'That file is not readable text, so it cannot be used as the source file.',
                                       ),
                                     ),
                                   );
                                   return;
                                 }
-                                out.add(chunk);
-                              }
-                              bytes = out.takeBytes();
-                            } else {
-                              bytes = await f.readAsBytes();
-                              if (bytes.length > kMaxIntakeBytes) {
+                                if (!ctx.mounted) return;
+                                if (!await _confirmReplaceSource(
+                                  ctx,
+                                  sourceController,
+                                )) {
+                                  return;
+                                }
+                                sourceController.text = text;
                                 messenger.showSnackBar(
-                                  const SnackBar(
+                                  SnackBar(
                                     content: Text(
-                                      'That file is larger than the 32 MB limit.',
+                                      'Loaded ${f.name} (${bytes.length} bytes).',
                                     ),
                                   ),
                                 );
-                                return;
-                              }
-                            }
-                            final String text;
-                            try {
-                              text = utf8.decode(bytes);
-                            } catch (_) {
-                              messenger.showSnackBar(
-                                const SnackBar(
-                                  content: Text(
-                                    'That file is not readable text, so it cannot be used as the source file.',
-                                  ),
-                                ),
-                              );
-                              return;
-                            }
-                            if (!ctx.mounted) return;
-                            if (!await _confirmReplaceSource(
-                              ctx,
-                              sourceController,
-                            )) {
-                              return;
-                            }
-                            sourceController.text = text;
-                            messenger.showSnackBar(
-                              SnackBar(
-                                content: Text(
-                                  'Loaded ${f.name} (${bytes.length} bytes).',
-                                ),
-                              ),
-                            );
-                          },
-                        ),
-                        OutlinedButton.icon(
-                          icon: const Icon(Icons.paste),
-                          label: const Text('Paste'),
-                          onPressed: () async {
-                            final messenger = ScaffoldMessenger.of(ctx);
-                            final data = await Clipboard.getData('text/plain');
-                            if (data?.text != null &&
-                                utf8.encode(data!.text!).length >
-                                    kMaxIntakeBytes) {
-                              messenger.showSnackBar(
-                                const SnackBar(
-                                  content: Text(
-                                    'Clipboard text is over the 32 MiB limit.',
-                                  ),
-                                ),
-                              );
-                              return;
-                            }
-                            if (data?.text == null || data!.text!.isEmpty) {
-                              messenger.showSnackBar(
-                                const SnackBar(
-                                  content: Text(
-                                    'Clipboard has no text to paste.',
-                                  ),
-                                ),
-                              );
-                              return;
-                            }
-                            if (!ctx.mounted) return;
-                            if (!await _confirmReplaceSource(
-                              ctx,
-                              sourceController,
-                            )) {
-                              return;
-                            }
-                            sourceController.text = data.text!;
-                            messenger.showSnackBar(
-                              SnackBar(
-                                content: Text(
-                                  'Pasted ${data.text!.length} characters.',
-                                ),
-                              ),
-                            );
-                          },
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: AppSpacing.md),
-                    SizedBox(
-                      height: 190,
-                      child: TextField(
-                        controller: sourceController,
-                        maxLines: null,
-                        expands: true,
-                        autofocus: true,
-                        decoration: const InputDecoration(
-                          labelText: 'Source file',
-                          hintText: 'Paste the existing file here...',
-                          border: OutlineInputBorder(),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: AppSpacing.xs),
-                    ValueListenableBuilder<TextEditingValue>(
-                      valueListenable: sourceController,
-                      builder: (context, v, child) => Text(
-                        v.text.trim().isEmpty
-                            ? 'No source file yet'
-                            : '${utf8.encode(v.text).length} bytes of source (the final prompt is longer)',
-                        style: Theme.of(ctx).textTheme.bodySmall,
-                      ),
-                    ),
-                    const SizedBox(height: AppSpacing.md),
-                    TextField(
-                      controller: notesController,
-                      maxLines: 3,
-                      decoration: const InputDecoration(
-                        labelText: 'Notes for the AI (optional)',
-                        hintText:
-                            'e.g. Keep the dark theme; the sync button must stay',
-                        border: OutlineInputBorder(),
-                      ),
-                    ),
-                    const SizedBox(height: AppSpacing.md),
-                    Text(
-                      'How do you want to convert it?',
-                      style: Theme.of(ctx).textTheme.titleSmall,
-                    ),
-                    const SizedBox(height: AppSpacing.xs),
-                    SegmentedButton<_NewAppRoute>(
-                      style: SegmentedButton.styleFrom(
-                        minimumSize: const Size(64, 48),
-                      ),
-                      segments: const [
-                        ButtonSegment(
-                          value: _NewAppRoute.copy,
-                          icon: Icon(Icons.copy),
-                          label: Text('Copy prompt'),
-                        ),
-                        ButtonSegment(
-                          value: _NewAppRoute.agent,
-                          icon: Icon(Icons.auto_fix_high),
-                          label: Text('Convert with AI here'),
-                        ),
-                      ],
-                      selected: {route},
-                      onSelectionChanged: (s) =>
-                          setDialogState(() => route = s.first),
-                    ),
-                    const SizedBox(height: AppSpacing.sm),
-                    Text(
-                      route == _NewAppRoute.copy
-                          ? 'Default. You copy the prompt and paste it into any AI chat yourself.'
-                          : 'Your source file is sent to the provider below. You see exactly what will be sent before every send.',
-                    ),
-                    const SizedBox(height: AppSpacing.md),
-                    ValueListenableBuilder<bool>(
-                      valueListenable: qnaNotifier,
-                      builder: (context, qnaOn, child) => SwitchListTile(
-                        contentPadding: EdgeInsets.zero,
-                        title: const Text('QnA first'),
-                        subtitle: Text(
-                          route == _NewAppRoute.agent
-                              ? 'Questions work only with the copy-prompt route. On-phone conversion builds straight away.'
-                              : 'The AI first checks whether this file can be converted to CubbiFile, then asks a few multiple-choice questions (recommended answers marked) and waits for your replies instead of converting straight away.',
-                        ),
-                        value: qnaOn,
-                        onChanged: route == _NewAppRoute.agent
-                            ? null
-                            : (v) {
-                                qnaNotifier.value = v;
-                                unawaited(widget.store.setQnaMode(v));
                               },
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () =>
-                  Navigator.pop(ctx, (proceed: false, useAgent: false)),
-              child: const Text('Cancel'),
-            ),
-            ValueListenableBuilder<TextEditingValue>(
-              valueListenable: sourceController,
-              builder: (context, v, child) => FilledButton(
-                onPressed: v.text.trim().isEmpty
-                    ? null
-                    : () async {
-                        if (route == _NewAppRoute.copy) {
-                          Navigator.pop(ctx, (proceed: true, useAgent: false));
-                          return;
-                        }
-                        final detected = detectFormat(
-                          sourceController.text.trim(),
-                        );
-                        if (detected != AppFormat.html) {
-                          final useCopy = await showDialog<bool>(
-                            context: ctx,
-                            builder: (dctx) => AlertDialog(
-                              title: const Text(
-                                'On-phone conversion is HTML-only',
-                              ),
-                              content: Text(
-                                detected == AppFormat.hybrid
-                                    ? 'This source looks hybrid (HTML plus embedded Python). On-phone conversion supports HTML only in this version. Copy-prompt Convert supports it.'
-                                    : 'This source looks like Python or plain text, not HTML. On-phone conversion supports HTML only in this version. Copy-prompt Convert supports it.',
-                              ),
-                              actions: [
-                                TextButton(
-                                  onPressed: () => Navigator.pop(dctx, false),
-                                  child: const Text('Keep editing'),
-                                ),
-                                FilledButton(
-                                  onPressed: () => Navigator.pop(dctx, true),
-                                  child: const Text('Use copy-prompt Convert'),
-                                ),
-                              ],
                             ),
-                          );
-                          if (useCopy == true) {
-                            setDialogState(() => route = _NewAppRoute.copy);
-                          }
-                          return;
-                        }
-                        if (!ctx.mounted) return;
-                        Navigator.pop(ctx, (proceed: true, useAgent: true));
-                      },
-                child: Text(
-                  route == _NewAppRoute.copy
-                      ? 'Create prompt'
-                      : 'Convert with AI here',
+                            OutlinedButton.icon(
+                              icon: const Icon(Icons.paste),
+                              label: const Text('Paste'),
+                              onPressed: () async {
+                                final messenger = ScaffoldMessenger.of(ctx);
+                                final data = await Clipboard.getData(
+                                  'text/plain',
+                                );
+                                if (data?.text != null &&
+                                    utf8.encode(data!.text!).length >
+                                        kMaxIntakeBytes) {
+                                  messenger.showSnackBar(
+                                    const SnackBar(
+                                      content: Text(
+                                        'Clipboard text is over the 32 MiB limit.',
+                                      ),
+                                    ),
+                                  );
+                                  return;
+                                }
+                                if (data?.text == null || data!.text!.isEmpty) {
+                                  messenger.showSnackBar(
+                                    const SnackBar(
+                                      content: Text(
+                                        'Clipboard has no text to paste.',
+                                      ),
+                                    ),
+                                  );
+                                  return;
+                                }
+                                if (!ctx.mounted) return;
+                                if (!await _confirmReplaceSource(
+                                  ctx,
+                                  sourceController,
+                                )) {
+                                  return;
+                                }
+                                sourceController.text = data.text!;
+                                messenger.showSnackBar(
+                                  SnackBar(
+                                    content: Text(
+                                      'Pasted ${data.text!.length} characters.',
+                                    ),
+                                  ),
+                                );
+                              },
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: AppSpacing.md),
+                        SizedBox(
+                          height: 190,
+                          child: TextField(
+                            controller: sourceController,
+                            maxLines: null,
+                            expands: true,
+                            autofocus: true,
+                            decoration: const InputDecoration(
+                              labelText: 'Source file',
+                              hintText: 'Paste the existing file here...',
+                              border: OutlineInputBorder(),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: AppSpacing.xs),
+                        ValueListenableBuilder<TextEditingValue>(
+                          valueListenable: sourceController,
+                          builder: (context, v, child) => Text(
+                            v.text.trim().isEmpty
+                                ? 'No source file yet'
+                                : '${utf8.encode(v.text).length} bytes of source (the final prompt is longer)',
+                            style: Theme.of(ctx).textTheme.bodySmall,
+                          ),
+                        ),
+                        const SizedBox(height: AppSpacing.md),
+                        TextField(
+                          controller: notesController,
+                          maxLines: 3,
+                          decoration: const InputDecoration(
+                            labelText: 'Notes for the AI (optional)',
+                            hintText:
+                                'e.g. Keep the dark theme; the sync button must stay',
+                            border: OutlineInputBorder(),
+                          ),
+                        ),
+                        const SizedBox(height: AppSpacing.md),
+                        Text(
+                          'How do you want to convert it?',
+                          style: Theme.of(ctx).textTheme.titleSmall,
+                        ),
+                        const SizedBox(height: AppSpacing.xs),
+                        SegmentedButton<_NewAppRoute>(
+                          style: SegmentedButton.styleFrom(
+                            minimumSize: const Size(64, 48),
+                          ),
+                          segments: const [
+                            ButtonSegment(
+                              value: _NewAppRoute.copy,
+                              icon: Icon(Icons.copy),
+                              label: Text('Copy prompt'),
+                            ),
+                            ButtonSegment(
+                              value: _NewAppRoute.agent,
+                              icon: Icon(Icons.auto_fix_high),
+                              label: Text('Convert with AI here'),
+                            ),
+                          ],
+                          selected: {route},
+                          onSelectionChanged: (s) =>
+                              setDialogState(() => route = s.first),
+                        ),
+                        const SizedBox(height: AppSpacing.sm),
+                        Text(
+                          route == _NewAppRoute.copy
+                              ? 'Default. You copy the prompt and paste it into any AI chat yourself.'
+                              : 'Your source file is sent to the provider below. You see exactly what will be sent before every send.',
+                        ),
+                        const SizedBox(height: AppSpacing.md),
+                        ValueListenableBuilder<bool>(
+                          valueListenable: qnaNotifier,
+                          builder: (context, qnaOn, child) => SwitchListTile(
+                            contentPadding: EdgeInsets.zero,
+                            title: const Text('QnA first'),
+                            subtitle: Text(
+                              route == _NewAppRoute.agent
+                                  ? 'Questions work only with the copy-prompt route. On-phone conversion builds straight away.'
+                                  : 'The AI first checks whether this file can be converted to CubbiFile, then asks a few multiple-choice questions (recommended answers marked) and waits for your replies instead of converting straight away.',
+                            ),
+                            value: qnaOn,
+                            onChanged: route == _NewAppRoute.agent
+                                ? null
+                                : (v) {
+                                    qnaNotifier.value = v;
+                                    unawaited(widget.store.setQnaMode(v));
+                                  },
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
                 ),
               ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(ctx, (
+                    proceed: false,
+                    useAgent: false,
+                    source: sourceController.text,
+                    notes: notesController.text,
+                    qna: qnaNotifier.value,
+                  )),
+                  child: const Text('Cancel'),
+                ),
+                ValueListenableBuilder<TextEditingValue>(
+                  valueListenable: sourceController,
+                  builder: (context, v, child) => FilledButton(
+                    onPressed: v.text.trim().isEmpty
+                        ? null
+                        : () async {
+                            if (route == _NewAppRoute.copy) {
+                              Navigator.pop(ctx, (
+                                proceed: true,
+                                useAgent: false,
+                                source: sourceController.text,
+                                notes: notesController.text,
+                                qna: qnaNotifier.value,
+                              ));
+                              return;
+                            }
+                            final detected = detectFormat(
+                              sourceController.text.trim(),
+                            );
+                            if (detected != AppFormat.html) {
+                              final useCopy = await showDialog<bool>(
+                                context: ctx,
+                                builder: (dctx) => AlertDialog(
+                                  title: const Text(
+                                    'On-phone conversion is HTML-only',
+                                  ),
+                                  content: Text(
+                                    detected == AppFormat.hybrid
+                                        ? 'This source looks hybrid (HTML plus embedded Python). On-phone conversion supports HTML only in this version. Copy-prompt Convert supports it.'
+                                        : 'This source looks like Python or plain text, not HTML. On-phone conversion supports HTML only in this version. Copy-prompt Convert supports it.',
+                                  ),
+                                  actions: [
+                                    TextButton(
+                                      onPressed: () =>
+                                          Navigator.pop(dctx, false),
+                                      child: const Text('Keep editing'),
+                                    ),
+                                    FilledButton(
+                                      onPressed: () =>
+                                          Navigator.pop(dctx, true),
+                                      child: const Text(
+                                        'Use copy-prompt Convert',
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              );
+                              if (useCopy == true) {
+                                setDialogState(() => route = _NewAppRoute.copy);
+                              }
+                              return;
+                            }
+                            if (!ctx.mounted) return;
+                            Navigator.pop(ctx, (
+                              proceed: true,
+                              useAgent: true,
+                              source: sourceController.text,
+                              notes: notesController.text,
+                              qna: qnaNotifier.value,
+                            ));
+                          },
+                    child: Text(
+                      route == _NewAppRoute.copy
+                          ? 'Create prompt'
+                          : 'Convert with AI here',
+                    ),
+                  ),
+                ),
+              ],
             ),
-          ],
-        ),
+          );
+        },
       ),
     );
-    final capturedSource = sourceController.text;
-    final capturedNotes = notesController.text;
-    final capturedQna = qnaNotifier.value;
-    qnaNotifier.dispose();
-    sourceController.dispose();
-    notesController.dispose();
     final pr = proceedResult;
     if (pr == null || !pr.proceed || !mounted) return;
+    final capturedSource = pr.source;
+    final capturedNotes = pr.notes;
+    final capturedQna = pr.qna;
     if (!pr.useAgent) {
       await _showPrompt(
         'Convert a file to CubbiFile',
@@ -1623,8 +1663,6 @@ class _PromptKitScreenState extends State<PromptKitScreen> {
     String Function({String idea, String designTheme, bool qna}) build, {
     bool offerDesign = true,
   }) async {
-    final ideaController = TextEditingController();
-    final customDesignController = TextEditingController();
     var designId = widget.store.prefs.lastDesignThemeId ?? 'none';
     if (designThemeById(designId) == null && designId != 'custom') {
       designId = 'none';
@@ -1633,171 +1671,185 @@ class _PromptKitScreenState extends State<PromptKitScreen> {
     var route = _NewAppRoute.copy;
     final result = await showDialog<({String idea, String design, bool qna, bool useAgent})>(
       context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDialogState) => AlertDialog(
-          title: Text(title),
-          content: SizedBox(
-            width: dialogWidth(ctx),
-            child: ConstrainedBox(
-              constraints: BoxConstraints(maxHeight: dialogMaxHeight(ctx)),
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'How do you want to create it?',
-                      style: Theme.of(ctx).textTheme.titleSmall,
-                    ),
-                    const SizedBox(height: AppSpacing.xs),
-                    SegmentedButton<_NewAppRoute>(
-                      style: SegmentedButton.styleFrom(
-                        minimumSize: const Size(64, 48),
-                      ),
-                      segments: const [
-                        ButtonSegment(
-                          value: _NewAppRoute.copy,
-                          icon: Icon(Icons.copy),
-                          label: Text('Copy prompt'),
+      builder: (ctx) => DialogOwner<(TextEditingController, TextEditingController)>(
+        create: () => (TextEditingController(), TextEditingController()),
+        dispose: (owned) {
+          owned.$1.dispose();
+          owned.$2.dispose();
+        },
+        builder: (ctx, owned) {
+          final ideaController = owned.$1;
+          final customDesignController = owned.$2;
+          return StatefulBuilder(
+            builder: (ctx, setDialogState) => AlertDialog(
+              title: Text(title),
+              content: SizedBox(
+                width: dialogWidth(ctx),
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(maxHeight: dialogMaxHeight(ctx)),
+                  child: SingleChildScrollView(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'How do you want to create it?',
+                          style: Theme.of(ctx).textTheme.titleSmall,
                         ),
-                        ButtonSegment(
-                          value: _NewAppRoute.agent,
-                          icon: Icon(Icons.auto_fix_high),
-                          label: Text('Create with AI here'),
-                        ),
-                      ],
-                      selected: {route},
-                      onSelectionChanged: (s) =>
-                          setDialogState(() => route = s.first),
-                    ),
-                    const SizedBox(height: AppSpacing.sm),
-                    Text(
-                      route == _NewAppRoute.copy
-                          ? 'Default. You copy the prompt and paste it into any AI chat yourself.'
-                          : 'Your idea is sent to the provider below. You see exactly what will be sent before every send.',
-                    ),
-                    const SizedBox(height: AppSpacing.md),
-                    const Text(
-                      'What should this app do? 1-3 sentences: what it does, who it is for, and what it must save or show.',
-                    ),
-                    const SizedBox(height: AppSpacing.md),
-                    TextField(
-                      controller: ideaController,
-                      maxLines: 4,
-                      decoration: const InputDecoration(
-                        labelText: 'Your app idea',
-                        hintText:
-                            'e.g. A checklist for my workshop inspections, with photos notes saved per job',
-                        border: OutlineInputBorder(),
-                      ),
-                    ),
-                    if (route == _NewAppRoute.agent)
-                      ValueListenableBuilder<TextEditingValue>(
-                        valueListenable: ideaController,
-                        builder: (context, val, child) {
-                          if (val.text.trim().length <= 20000) {
-                            return const SizedBox.shrink();
-                          }
-                          return Padding(
-                            padding: const EdgeInsets.only(top: AppSpacing.xs),
-                            child: Text(
-                              'That idea is over 20,000 characters. Shorten it for Create with AI here, or switch to Copy prompt.',
-                              style: Theme.of(context).textTheme.bodySmall
-                                  ?.copyWith(
-                                    color: Theme.of(context).colorScheme.error,
-                                  ),
+                        const SizedBox(height: AppSpacing.xs),
+                        SegmentedButton<_NewAppRoute>(
+                          style: SegmentedButton.styleFrom(
+                            minimumSize: const Size(64, 48),
+                          ),
+                          segments: const [
+                            ButtonSegment(
+                              value: _NewAppRoute.copy,
+                              icon: Icon(Icons.copy),
+                              label: Text('Copy prompt'),
                             ),
-                          );
-                        },
-                      ),
-                    if (route == _NewAppRoute.copy)
-                      SwitchListTile(
-                        contentPadding: EdgeInsets.zero,
-                        title: const Text('QnA first'),
-                        subtitle: const Text(
-                          'The AI first checks whether this can be built in CubbiFile, then asks a few multiple-choice questions (recommended answers marked) and waits for your replies instead of writing code straight away.',
+                            ButtonSegment(
+                              value: _NewAppRoute.agent,
+                              icon: Icon(Icons.auto_fix_high),
+                              label: Text('Create with AI here'),
+                            ),
+                          ],
+                          selected: {route},
+                          onSelectionChanged: (s) =>
+                              setDialogState(() => route = s.first),
                         ),
-                        value: qna,
-                        onChanged: (v) {
-                          setDialogState(() => qna = v);
-                          unawaited(widget.store.setQnaMode(v));
-                        },
-                      ),
-                    if (offerDesign) ...[
-                      const SizedBox(height: AppSpacing.md),
-                      DesignThemePicker(
-                        value: designId,
-                        customController: customDesignController,
-                        onIdChanged: (v) => setDialogState(() => designId = v),
-                      ),
-                      const SizedBox(height: AppSpacing.sm),
-                      Text(
-                        'Styling only - CubbiFile layout and safety rules still apply.',
-                        style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
-                          color: Theme.of(ctx).colorScheme.onSurfaceVariant,
+                        const SizedBox(height: AppSpacing.sm),
+                        Text(
+                          route == _NewAppRoute.copy
+                              ? 'Default. You copy the prompt and paste it into any AI chat yourself.'
+                              : 'Your idea is sent to the provider below. You see exactly what will be sent before every send.',
                         ),
-                      ),
-                    ],
-                  ],
+                        const SizedBox(height: AppSpacing.md),
+                        const Text(
+                          'What should this app do? 1-3 sentences: what it does, who it is for, and what it must save or show.',
+                        ),
+                        const SizedBox(height: AppSpacing.md),
+                        TextField(
+                          controller: ideaController,
+                          maxLines: 4,
+                          decoration: const InputDecoration(
+                            labelText: 'Your app idea',
+                            hintText:
+                                'e.g. A checklist for my workshop inspections, with photos notes saved per job',
+                            border: OutlineInputBorder(),
+                          ),
+                        ),
+                        if (route == _NewAppRoute.agent)
+                          ValueListenableBuilder<TextEditingValue>(
+                            valueListenable: ideaController,
+                            builder: (context, val, child) {
+                              if (val.text.trim().length <= 20000) {
+                                return const SizedBox.shrink();
+                              }
+                              return Padding(
+                                padding: const EdgeInsets.only(
+                                  top: AppSpacing.xs,
+                                ),
+                                child: Text(
+                                  'That idea is over 20,000 characters. Shorten it for Create with AI here, or switch to Copy prompt.',
+                                  style: Theme.of(context).textTheme.bodySmall
+                                      ?.copyWith(
+                                        color: Theme.of(
+                                          context,
+                                        ).colorScheme.error,
+                                      ),
+                                ),
+                              );
+                            },
+                          ),
+                        if (route == _NewAppRoute.copy)
+                          SwitchListTile(
+                            contentPadding: EdgeInsets.zero,
+                            title: const Text('QnA first'),
+                            subtitle: const Text(
+                              'The AI first checks whether this can be built in CubbiFile, then asks a few multiple-choice questions (recommended answers marked) and waits for your replies instead of writing code straight away.',
+                            ),
+                            value: qna,
+                            onChanged: (v) {
+                              setDialogState(() => qna = v);
+                              unawaited(widget.store.setQnaMode(v));
+                            },
+                          ),
+                        if (offerDesign) ...[
+                          const SizedBox(height: AppSpacing.md),
+                          DesignThemePicker(
+                            value: designId,
+                            customController: customDesignController,
+                            onIdChanged: (v) =>
+                                setDialogState(() => designId = v),
+                          ),
+                          const SizedBox(height: AppSpacing.sm),
+                          Text(
+                            'Styling only - CubbiFile layout and safety rules still apply.',
+                            style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
+                              color: Theme.of(ctx).colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
                 ),
               ),
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('Cancel'),
-            ),
-            if (route == _NewAppRoute.copy)
-              TextButton(
-                onPressed: () => Navigator.pop(ctx, (
-                  idea: '',
-                  qna: qna,
-                  design: offerDesign
-                      ? designFragmentForId(
-                          designId,
-                          custom: customDesignController.text,
-                        )
-                      : '',
-                  useAgent: false,
-                )),
-                child: const Text('Write it in the AI instead'),
-              ),
-            ValueListenableBuilder<TextEditingValue>(
-              valueListenable: ideaController,
-              builder: (context, val, child) {
-                final canCreate =
-                    val.text.trim().isNotEmpty &&
-                    (route == _NewAppRoute.copy ||
-                        val.text.trim().length <= 20000);
-                return FilledButton(
-                  onPressed: canCreate
-                      ? () => Navigator.pop(ctx, (
-                          idea: ideaController.text,
-                          qna: route == _NewAppRoute.copy ? qna : false,
-                          design: offerDesign
-                              ? designFragmentForId(
-                                  designId,
-                                  custom: customDesignController.text,
-                                )
-                              : '',
-                          useAgent: route == _NewAppRoute.agent,
-                        ))
-                      : null,
-                  child: Text(
-                    route == _NewAppRoute.copy
-                        ? 'Create prompt'
-                        : 'Create with AI here',
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(ctx),
+                  child: const Text('Cancel'),
+                ),
+                if (route == _NewAppRoute.copy)
+                  TextButton(
+                    onPressed: () => Navigator.pop(ctx, (
+                      idea: '',
+                      qna: qna,
+                      design: offerDesign
+                          ? designFragmentForId(
+                              designId,
+                              custom: customDesignController.text,
+                            )
+                          : '',
+                      useAgent: false,
+                    )),
+                    child: const Text('Write it in the AI instead'),
                   ),
-                );
-              },
+                ValueListenableBuilder<TextEditingValue>(
+                  valueListenable: ideaController,
+                  builder: (context, val, child) {
+                    final canCreate =
+                        val.text.trim().isNotEmpty &&
+                        (route == _NewAppRoute.copy ||
+                            val.text.trim().length <= 20000);
+                    return FilledButton(
+                      onPressed: canCreate
+                          ? () => Navigator.pop(ctx, (
+                              idea: ideaController.text,
+                              qna: route == _NewAppRoute.copy ? qna : false,
+                              design: offerDesign
+                                  ? designFragmentForId(
+                                      designId,
+                                      custom: customDesignController.text,
+                                    )
+                                  : '',
+                              useAgent: route == _NewAppRoute.agent,
+                            ))
+                          : null,
+                      child: Text(
+                        route == _NewAppRoute.copy
+                            ? 'Create prompt'
+                            : 'Create with AI here',
+                      ),
+                    );
+                  },
+                ),
+              ],
             ),
-          ],
-        ),
+          );
+        },
       ),
     );
-    ideaController.dispose();
-    customDesignController.dispose();
     if (result == null || !mounted) return;
     if (offerDesign) {
       unawaited(widget.store.setLastDesignThemeId(designId));
@@ -2128,41 +2180,43 @@ Future<String?> showDesignThemeDialog(
   String initialId = 'none',
 }) async {
   var selected = initialId;
-  final customController = TextEditingController();
   final picked = await showDialog<String>(
     context: context,
-    builder: (ctx) => StatefulBuilder(
-      builder: (ctx, setDialogState) => AlertDialog(
-        title: const Text('Design theme'),
-        content: SizedBox(
-          width: dialogWidth(ctx),
-          child: ConstrainedBox(
-            constraints: BoxConstraints(
-              maxHeight: dialogMaxHeight(ctx, fraction: 0.85),
-            ),
-            child: SingleChildScrollView(
-              child: DesignThemePicker(
-                value: selected,
-                customController: customController,
-                onIdChanged: (v) => setDialogState(() => selected = v),
+    builder: (ctx) => DialogOwner<TextEditingController>(
+      create: TextEditingController.new,
+      dispose: (customController) => customController.dispose(),
+      builder: (ctx, customController) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: const Text('Design theme'),
+          content: SizedBox(
+            width: dialogWidth(ctx),
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                maxHeight: dialogMaxHeight(ctx, fraction: 0.85),
+              ),
+              child: SingleChildScrollView(
+                child: DesignThemePicker(
+                  value: selected,
+                  customController: customController,
+                  onIdChanged: (v) => setDialogState(() => selected = v),
+                ),
               ),
             ),
           ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, selected),
+              child: const Text('Use this theme'),
+            ),
+          ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, selected),
-            child: const Text('Use this theme'),
-          ),
-        ],
       ),
     ),
   );
-  customController.dispose();
   return picked;
 }
 
@@ -2175,53 +2229,55 @@ Future<String?> askIdeaText(
   String label = 'Your idea (optional)',
   String hint = 'e.g. A checklist for my workshop inspections',
 }) async {
-  final controller = TextEditingController();
   final result = await showDialog<String>(
     context: context,
-    builder: (ctx) => AlertDialog(
-      title: Text(title),
-      content: SizedBox(
-        width: dialogWidth(ctx),
-        child: ConstrainedBox(
-          constraints: BoxConstraints(
-            maxHeight: dialogMaxHeight(ctx, fraction: 0.85),
-          ),
-          child: SingleChildScrollView(
-            child: TextField(
-              controller: controller,
-              maxLines: 3,
-              autofocus: true,
-              decoration: InputDecoration(
-                labelText: label,
-                hintText: hint,
-                border: const OutlineInputBorder(),
+    builder: (ctx) => DialogOwner<TextEditingController>(
+      create: TextEditingController.new,
+      dispose: (controller) => controller.dispose(),
+      builder: (ctx, controller) => AlertDialog(
+        title: Text(title),
+        content: SizedBox(
+          width: dialogWidth(ctx),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxHeight: dialogMaxHeight(ctx, fraction: 0.85),
+            ),
+            child: SingleChildScrollView(
+              child: TextField(
+                controller: controller,
+                maxLines: 3,
+                autofocus: true,
+                decoration: InputDecoration(
+                  labelText: label,
+                  hintText: hint,
+                  border: const OutlineInputBorder(),
+                ),
               ),
             ),
           ),
         ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(ctx),
-          child: const Text('Cancel'),
-        ),
-        TextButton(
-          onPressed: () => Navigator.pop(ctx, ''),
-          child: const Text('Send as-is'),
-        ),
-        ValueListenableBuilder<TextEditingValue>(
-          valueListenable: controller,
-          builder: (context, val, child) => FilledButton(
-            onPressed: val.text.trim().isEmpty
-                ? null
-                : () => Navigator.pop(ctx, controller.text),
-            child: const Text('Create prompt'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cancel'),
           ),
-        ),
-      ],
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, ''),
+            child: const Text('Send as-is'),
+          ),
+          ValueListenableBuilder<TextEditingValue>(
+            valueListenable: controller,
+            builder: (context, val, child) => FilledButton(
+              onPressed: val.text.trim().isEmpty
+                  ? null
+                  : () => Navigator.pop(ctx, controller.text),
+              child: const Text('Create prompt'),
+            ),
+          ),
+        ],
+      ),
     ),
   );
-  controller.dispose();
   return result;
 }
 
@@ -2307,94 +2363,103 @@ Future<bool> editCustomPromptDialog(
   CubbiFileStore store, {
   CustomPrompt? existing,
 }) async {
-  final nameController = TextEditingController(text: existing?.name ?? '');
-  final bodyController = TextEditingController(text: existing?.body ?? '');
-  final saved = await showDialog<bool>(
+  final saved = await showDialog<(String, String)>(
     context: context,
-    builder: (ctx) => AlertDialog(
-      title: Text(existing == null ? 'New custom prompt' : 'Edit prompt'),
-      content: SizedBox(
-        width: dialogWidth(ctx),
-        child: ConstrainedBox(
-          constraints: BoxConstraints(
-            maxHeight: dialogMaxHeight(ctx, fraction: 0.85),
-          ),
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                TextField(
-                  controller: nameController,
-                  autofocus: true,
-                  textInputAction: TextInputAction.next,
-                  maxLength: CustomPrompt.maxNameChars,
-                  decoration: const InputDecoration(
-                    labelText: 'Name',
-                    hintText: 'For example, My morning checklist prompt',
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-                const SizedBox(height: AppSpacing.md),
-                SizedBox(
-                  height: 180,
-                  child: TextField(
-                    controller: bodyController,
-                    textInputAction: TextInputAction.done,
-                    maxLines: null,
-                    expands: true,
-                    decoration: const InputDecoration(
-                      labelText: 'Prompt text',
-                      hintText: 'Write or paste the full prompt here...',
-                      helperText:
-                          'Tip: write {idea} anywhere and you will be asked to fill it in when you tap this prompt.',
-                      border: OutlineInputBorder(),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
+    builder: (ctx) => DialogOwner<(TextEditingController, TextEditingController)>(
+      create: () => (
+        TextEditingController(text: existing?.name ?? ''),
+        TextEditingController(text: existing?.body ?? ''),
       ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(ctx, false),
-          child: const Text('Cancel'),
-        ),
-        ValueListenableBuilder<TextEditingValue>(
-          valueListenable: bodyController,
-          builder: (context, bodyVal, child) =>
-              ValueListenableBuilder<TextEditingValue>(
-                valueListenable: nameController,
-                builder: (context, nameVal, child) => FilledButton(
-                  onPressed:
-                      (nameVal.text.trim().isEmpty ||
-                          bodyVal.text.trim().isEmpty)
-                      ? null
-                      : () => Navigator.pop(ctx, true),
-                  child: const Text('Save prompt'),
+      dispose: (owned) {
+        owned.$1.dispose();
+        owned.$2.dispose();
+      },
+      builder: (ctx, owned) {
+        final nameController = owned.$1;
+        final bodyController = owned.$2;
+        return AlertDialog(
+          title: Text(existing == null ? 'New custom prompt' : 'Edit prompt'),
+          content: SizedBox(
+            width: dialogWidth(ctx),
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                maxHeight: dialogMaxHeight(ctx, fraction: 0.85),
+              ),
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    TextField(
+                      controller: nameController,
+                      autofocus: true,
+                      textInputAction: TextInputAction.next,
+                      maxLength: CustomPrompt.maxNameChars,
+                      decoration: const InputDecoration(
+                        labelText: 'Name',
+                        hintText: 'For example, My morning checklist prompt',
+                        border: OutlineInputBorder(),
+                      ),
+                    ),
+                    const SizedBox(height: AppSpacing.md),
+                    SizedBox(
+                      height: 180,
+                      child: TextField(
+                        controller: bodyController,
+                        textInputAction: TextInputAction.done,
+                        maxLines: null,
+                        expands: true,
+                        decoration: const InputDecoration(
+                          labelText: 'Prompt text',
+                          hintText: 'Write or paste the full prompt here...',
+                          helperText:
+                              'Tip: write {idea} anywhere and you will be asked to fill it in when you tap this prompt.',
+                          border: OutlineInputBorder(),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
-        ),
-      ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Cancel'),
+            ),
+            ValueListenableBuilder<TextEditingValue>(
+              valueListenable: bodyController,
+              builder: (context, bodyVal, child) =>
+                  ValueListenableBuilder<TextEditingValue>(
+                    valueListenable: nameController,
+                    builder: (context, nameVal, child) => FilledButton(
+                      onPressed:
+                          (nameVal.text.trim().isEmpty ||
+                              bodyVal.text.trim().isEmpty)
+                          ? null
+                          : () => Navigator.pop(ctx, (
+                              nameController.text,
+                              bodyController.text,
+                            )),
+                      child: const Text('Save prompt'),
+                    ),
+                  ),
+            ),
+          ],
+        );
+      },
     ),
   );
-  if (saved != true) {
-    nameController.dispose();
-    bodyController.dispose();
-    return false;
-  }
+  if (saved == null) return false;
   final now = DateTime.now().millisecondsSinceEpoch;
   final draft = CustomPrompt(
     id: existing?.id ?? CubbiFileStore.newCustomPromptId(),
-    name: nameController.text.trim(),
-    body: bodyController.text,
+    name: saved.$1.trim(),
+    body: saved.$2,
     createdAtMs: existing?.createdAtMs ?? now,
     updatedAtMs: now,
   );
-  nameController.dispose();
-  bodyController.dispose();
   final ok = await store.upsertCustomPrompt(draft);
   if (context.mounted) {
     ScaffoldMessenger.of(context).showSnackBar(
@@ -2529,209 +2594,230 @@ Future<void> showImproveFlow(
   bool offerDesign = false,
 }) async {
   // Sample-rows opt-in never carries across apps.
-  var includeRows = false;
-  final changeController = TextEditingController(text: presetChangeRequest);
-  changeController.selection = TextSelection.collapsed(
-    offset: changeController.text.length,
-  );
-  final includeRowsNotifier = ValueNotifier<bool>(includeRows);
   var designId = store.prefs.lastDesignThemeId ?? 'none';
   if (designThemeById(designId) == null && designId != 'custom') {
     designId = 'none';
   }
-  final designCustomController = TextEditingController();
   final showDesign = offerDesign && app.format != 'python';
   var qna = store.prefs.qnaMode;
   var route = _NewAppRoute.copy;
-  final result = await showDialog<({String change, String design, bool qna, bool useAgent})>(
+  final result = await showDialog<({String change, String design, bool qna, bool useAgent, bool includeRows})>(
     context: context,
-    builder: (ctx) => StatefulBuilder(
-      builder: (ctx, setDialogState) => AlertDialog(
-        title: Text('$title ${app.name}'),
-        content: SizedBox(
-          width: dialogWidth(ctx),
-          child: ConstrainedBox(
-            constraints: BoxConstraints(maxHeight: dialogMaxHeight(ctx)),
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'How do you want to improve it?',
-                    style: Theme.of(ctx).textTheme.titleSmall,
-                  ),
-                  const SizedBox(height: AppSpacing.xs),
-                  SegmentedButton<_NewAppRoute>(
-                    style: SegmentedButton.styleFrom(
-                      minimumSize: const Size(64, 48),
-                    ),
-                    segments: const [
-                      ButtonSegment(
-                        value: _NewAppRoute.copy,
-                        icon: Icon(Icons.copy),
-                        label: Text('Copy prompt'),
+    builder: (ctx) => DialogOwner<(TextEditingController, TextEditingController, ValueNotifier<bool>)>(
+      create: () {
+        final changeController = TextEditingController(
+          text: presetChangeRequest,
+        );
+        changeController.selection = TextSelection.collapsed(
+          offset: changeController.text.length,
+        );
+        return (
+          changeController,
+          TextEditingController(),
+          ValueNotifier<bool>(false),
+        );
+      },
+      dispose: (owned) {
+        owned.$1.dispose();
+        owned.$2.dispose();
+        owned.$3.dispose();
+      },
+      builder: (ctx, owned) {
+        final changeController = owned.$1;
+        final designCustomController = owned.$2;
+        final includeRowsNotifier = owned.$3;
+        return StatefulBuilder(
+          builder: (ctx, setDialogState) => AlertDialog(
+            title: Text('$title ${app.name}'),
+            content: SizedBox(
+              width: dialogWidth(ctx),
+              child: ConstrainedBox(
+                constraints: BoxConstraints(maxHeight: dialogMaxHeight(ctx)),
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'How do you want to improve it?',
+                        style: Theme.of(ctx).textTheme.titleSmall,
                       ),
-                      ButtonSegment(
-                        value: _NewAppRoute.agent,
-                        icon: Icon(Icons.auto_fix_high),
-                        label: Text('Improve with AI here'),
-                      ),
-                    ],
-                    selected: {route},
-                    onSelectionChanged: (s) =>
-                        setDialogState(() => route = s.first),
-                  ),
-                  const SizedBox(height: AppSpacing.sm),
-                  Text(
-                    route == _NewAppRoute.copy
-                        ? 'Default. You copy the prompt and paste it into any AI chat yourself.'
-                        : 'Your app file and schema are sent to the provider below. You see exactly what will be sent before every send.',
-                  ),
-                  const SizedBox(height: AppSpacing.md),
-                  const Text(
-                    'Describe the change you want (it goes at the end of the prompt for the AI):',
-                  ),
-                  if (presetChangeRequest.isNotEmpty) ...[
-                    const SizedBox(height: AppSpacing.sm),
-                    Text(
-                      'This is a ready-made request - edit it, or add your focus at the end.',
-                      style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
-                        color: Theme.of(ctx).colorScheme.onSurfaceVariant,
-                      ),
-                    ),
-                  ],
-                  const SizedBox(height: AppSpacing.md),
-                  SizedBox(
-                    height: 140,
-                    child: TextField(
-                      controller: changeController,
-                      maxLines: null,
-                      expands: true,
-                      // No autofocus: it scrolls the route selector
-                      // above this field out of view on open
-                      // (device-caught on VC4025, same fix as _newApp).
-                      decoration: const InputDecoration(
-                        labelText: 'Change you want',
-                        hintText:
-                            'e.g. Add a search box and a dark mode toggle...',
-                        border: OutlineInputBorder(),
-                      ),
-                    ),
-                  ),
-                  if (showDesign && route == _NewAppRoute.copy) ...[
-                    const SizedBox(height: AppSpacing.md),
-                    DesignThemePicker(
-                      value: designId,
-                      customController: designCustomController,
-                      onIdChanged: (v) => setDialogState(() => designId = v),
-                    ),
-                  ],
-                  if (route == _NewAppRoute.copy)
-                    SwitchListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: const Text('QnA first'),
-                      subtitle: const Text(
-                        'The AI first checks whether this change can be made in CubbiFile without losing saved data, then asks a few multiple-choice questions (recommended answers marked) and waits for your replies instead of editing straight away.',
-                      ),
-                      value: qna,
-                      onChanged: (v) {
-                        setDialogState(() => qna = v);
-                        unawaited(store.setQnaMode(v));
-                      },
-                    ),
-                  if (route == _NewAppRoute.copy)
-                    ValueListenableBuilder<bool>(
-                      valueListenable: includeRowsNotifier,
-                      builder: (context, includeRowsLocal, child) => SwitchListTile(
-                        contentPadding: EdgeInsets.zero,
-                        title: const Text('Include sample rows'),
-                        subtitle: const Text(
-                          'Off by default. Up to 3 sample rows per table (values shortened) can contain personal data and go to the external AI if you copy OR share the prompt. The database schema is always included.',
+                      const SizedBox(height: AppSpacing.xs),
+                      SegmentedButton<_NewAppRoute>(
+                        style: SegmentedButton.styleFrom(
+                          minimumSize: const Size(64, 48),
                         ),
-                        value: includeRowsLocal,
-                        onChanged: (v) async {
-                          if (v) {
-                            final ok = await showDialog<bool>(
-                              context: ctx,
-                              builder: (dctx) => AlertDialog(
-                                title: const Text('Include sample rows?'),
-                                content: const Text(
-                                  'Up to 3 sample rows per table (values shortened) from this app will be included if you copy OR share the prompt, and sent to an external AI. Only turn this on if you are comfortable sharing that data.',
-                                ),
-                                actions: [
-                                  TextButton(
-                                    onPressed: () => Navigator.pop(dctx, false),
-                                    child: const Text('Keep off'),
-                                  ),
-                                  FilledButton(
-                                    onPressed: () => Navigator.pop(dctx, true),
-                                    child: const Text('Include rows'),
-                                  ),
-                                ],
-                              ),
-                            );
-                            if (ok != true) return;
-                          }
-                          includeRowsNotifier.value = v;
-                        },
+                        segments: const [
+                          ButtonSegment(
+                            value: _NewAppRoute.copy,
+                            icon: Icon(Icons.copy),
+                            label: Text('Copy prompt'),
+                          ),
+                          ButtonSegment(
+                            value: _NewAppRoute.agent,
+                            icon: Icon(Icons.auto_fix_high),
+                            label: Text('Improve with AI here'),
+                          ),
+                        ],
+                        selected: {route},
+                        onSelectionChanged: (s) =>
+                            setDialogState(() => route = s.first),
                       ),
-                    ),
-                ],
+                      const SizedBox(height: AppSpacing.sm),
+                      Text(
+                        route == _NewAppRoute.copy
+                            ? 'Default. You copy the prompt and paste it into any AI chat yourself.'
+                            : 'Your app file and schema are sent to the provider below. You see exactly what will be sent before every send.',
+                      ),
+                      const SizedBox(height: AppSpacing.md),
+                      const Text(
+                        'Describe the change you want (it goes at the end of the prompt for the AI):',
+                      ),
+                      if (presetChangeRequest.isNotEmpty) ...[
+                        const SizedBox(height: AppSpacing.sm),
+                        Text(
+                          'This is a ready-made request - edit it, or add your focus at the end.',
+                          style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
+                            color: Theme.of(ctx).colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ],
+                      const SizedBox(height: AppSpacing.md),
+                      SizedBox(
+                        height: 140,
+                        child: TextField(
+                          controller: changeController,
+                          maxLines: null,
+                          expands: true,
+                          // No autofocus: it scrolls the route selector
+                          // above this field out of view on open
+                          // (device-caught on VC4025, same fix as _newApp).
+                          decoration: const InputDecoration(
+                            labelText: 'Change you want',
+                            hintText:
+                                'e.g. Add a search box and a dark mode toggle...',
+                            border: OutlineInputBorder(),
+                          ),
+                        ),
+                      ),
+                      if (showDesign && route == _NewAppRoute.copy) ...[
+                        const SizedBox(height: AppSpacing.md),
+                        DesignThemePicker(
+                          value: designId,
+                          customController: designCustomController,
+                          onIdChanged: (v) =>
+                              setDialogState(() => designId = v),
+                        ),
+                      ],
+                      if (route == _NewAppRoute.copy)
+                        SwitchListTile(
+                          contentPadding: EdgeInsets.zero,
+                          title: const Text('QnA first'),
+                          subtitle: const Text(
+                            'The AI first checks whether this change can be made in CubbiFile without losing saved data, then asks a few multiple-choice questions (recommended answers marked) and waits for your replies instead of editing straight away.',
+                          ),
+                          value: qna,
+                          onChanged: (v) {
+                            setDialogState(() => qna = v);
+                            unawaited(store.setQnaMode(v));
+                          },
+                        ),
+                      if (route == _NewAppRoute.copy)
+                        ValueListenableBuilder<bool>(
+                          valueListenable: includeRowsNotifier,
+                          builder: (context, includeRowsLocal, child) => SwitchListTile(
+                            contentPadding: EdgeInsets.zero,
+                            title: const Text('Include sample rows'),
+                            subtitle: const Text(
+                              'Off by default. Up to 3 sample rows per table (values shortened) can contain personal data and go to the external AI if you copy OR share the prompt. The database schema is always included.',
+                            ),
+                            value: includeRowsLocal,
+                            onChanged: (v) async {
+                              if (v) {
+                                final ok = await showDialog<bool>(
+                                  context: ctx,
+                                  builder: (dctx) => AlertDialog(
+                                    title: const Text('Include sample rows?'),
+                                    content: const Text(
+                                      'Up to 3 sample rows per table (values shortened) from this app will be included if you copy OR share the prompt, and sent to an external AI. Only turn this on if you are comfortable sharing that data.',
+                                    ),
+                                    actions: [
+                                      TextButton(
+                                        onPressed: () =>
+                                            Navigator.pop(dctx, false),
+                                        child: const Text('Keep off'),
+                                      ),
+                                      FilledButton(
+                                        onPressed: () =>
+                                            Navigator.pop(dctx, true),
+                                        child: const Text('Include rows'),
+                                      ),
+                                    ],
+                                  ),
+                                );
+                                if (ok != true) return;
+                              }
+                              includeRowsNotifier.value = v;
+                            },
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
               ),
             ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('Cancel'),
+              ),
+              // Enabled by change text OR a chosen design (theme-only
+              // restyle fills the slot with the restyle sentence).
+              ValueListenableBuilder<TextEditingValue>(
+                valueListenable: changeController,
+                builder: (context, val, child) {
+                  final designOk =
+                      showDesign &&
+                      (designId != 'none' &&
+                          (designId != 'custom' ||
+                              designCustomController.text.trim().isNotEmpty));
+                  final enabled = route == _NewAppRoute.copy
+                      ? (val.text.trim().isNotEmpty || designOk)
+                      : val.text.trim().isNotEmpty;
+                  return FilledButton(
+                    onPressed: enabled
+                        ? () => Navigator.pop(ctx, (
+                            change: changeController.text,
+                            design: route == _NewAppRoute.copy
+                                ? designFragmentForId(
+                                    designId,
+                                    custom: designCustomController.text,
+                                  )
+                                : '',
+                            qna: route == _NewAppRoute.copy ? qna : false,
+                            useAgent: route == _NewAppRoute.agent,
+                            includeRows: includeRowsNotifier.value,
+                          ))
+                        : null,
+                    child: Text(
+                      route == _NewAppRoute.copy
+                          ? 'Create prompt'
+                          : 'Improve with AI here',
+                    ),
+                  );
+                },
+              ),
+            ],
           ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Cancel'),
-          ),
-          // Enabled by change text OR a chosen design (theme-only
-          // restyle fills the slot with the restyle sentence).
-          ValueListenableBuilder<TextEditingValue>(
-            valueListenable: changeController,
-            builder: (context, val, child) {
-              final designOk =
-                  showDesign &&
-                  (designId != 'none' &&
-                      (designId != 'custom' ||
-                          designCustomController.text.trim().isNotEmpty));
-              final enabled = route == _NewAppRoute.copy
-                  ? (val.text.trim().isNotEmpty || designOk)
-                  : val.text.trim().isNotEmpty;
-              return FilledButton(
-                onPressed: enabled
-                    ? () => Navigator.pop(ctx, (
-                        change: changeController.text,
-                        design: route == _NewAppRoute.copy
-                            ? designFragmentForId(
-                                designId,
-                                custom: designCustomController.text,
-                              )
-                            : '',
-                        qna: route == _NewAppRoute.copy ? qna : false,
-                        useAgent: route == _NewAppRoute.agent,
-                      ))
-                    : null,
-                child: Text(
-                  route == _NewAppRoute.copy
-                      ? 'Create prompt'
-                      : 'Improve with AI here',
-                ),
-              );
-            },
-          ),
-        ],
-      ),
+        );
+      },
     ),
   );
-  designCustomController.dispose();
   if (result == null || !context.mounted) return;
   if (showDesign) {
     unawaited(store.setLastDesignThemeId(designId));
   }
-  includeRows = includeRowsNotifier.value;
+  final includeRows = result.includeRows;
   final code = await store.codeFile(app).readAsString();
   // One dump call: schema always; rows only when opted in.
   final dump = await store.schemaAndRows(app, includeRows: includeRows);

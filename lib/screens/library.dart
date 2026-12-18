@@ -10,6 +10,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:share_plus/share_plus.dart';
 
+import '../dialog_owner.dart';
 import '../encrypted_backup.dart';
 import '../export_block.dart';
 import '../step_row.dart';
@@ -264,57 +265,59 @@ class _LibraryScreenState extends State<LibraryScreen> {
   }
 
   Future<void> _importFromPaste() async {
-    final controller = TextEditingController();
     final text = await showDialog<String>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Paste AI output'),
-        content: SizedBox(
-          width: dialogWidth(ctx),
-          height: dialogMaxHeight(context, fraction: 0.85),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text(
-                'Paste the AI\'s whole reply here. CubbiFile removes its self-check '
-                'notes, the lines that mark where the file starts and ends, and '
-                'any words before or after the file. Only the app file is installed.',
-              ),
-              const SizedBox(height: AppSpacing.md),
-              Expanded(
-                child: TextField(
-                  controller: controller,
-                  maxLines: null,
-                  expands: true,
-                  autofocus: true,
-                  decoration: const InputDecoration(
-                    labelText: 'Paste app file',
-                    hintText: 'Paste the complete app file from your AI…',
-                    border: OutlineInputBorder(),
+      builder: (ctx) => DialogOwner<TextEditingController>(
+        create: TextEditingController.new,
+        dispose: (controller) => controller.dispose(),
+        builder: (ctx, controller) => AlertDialog(
+          title: const Text('Paste AI output'),
+          content: SizedBox(
+            width: dialogWidth(ctx),
+            height: dialogMaxHeight(context, fraction: 0.85),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Paste the AI\'s whole reply here. CubbiFile removes its self-check '
+                  'notes, the lines that mark where the file starts and ends, and '
+                  'any words before or after the file. Only the app file is installed.',
+                ),
+                const SizedBox(height: AppSpacing.md),
+                Expanded(
+                  child: TextField(
+                    controller: controller,
+                    maxLines: null,
+                    expands: true,
+                    autofocus: true,
+                    decoration: const InputDecoration(
+                      labelText: 'Paste app file',
+                      hintText: 'Paste the complete app file from your AI…',
+                      border: OutlineInputBorder(),
+                    ),
                   ),
                 ),
-              ),
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Cancel'),
-          ),
-          ValueListenableBuilder<TextEditingValue>(
-            valueListenable: controller,
-            builder: (_, v, _) => FilledButton(
-              onPressed: v.text.trim().isEmpty
-                  ? null
-                  : () => Navigator.pop(ctx, controller.text),
-              child: const Text('Check this app'),
+              ],
             ),
           ),
-        ],
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Cancel'),
+            ),
+            ValueListenableBuilder<TextEditingValue>(
+              valueListenable: controller,
+              builder: (_, v, _) => FilledButton(
+                onPressed: v.text.trim().isEmpty
+                    ? null
+                    : () => Navigator.pop(ctx, controller.text),
+                child: const Text('Check this app'),
+              ),
+            ),
+          ],
+        ),
       ),
     );
-    controller.dispose();
     // Byte-accurate cap: UTF-16 char count undercounts UTF-8
     // bytes by up to 4x, so measure the encoded form.
     if (text != null &&
@@ -335,130 +338,11 @@ class _LibraryScreenState extends State<LibraryScreen> {
   /// Create-password dialog: length hint only, confirm
   /// match, eye toggles, mandatory forgotten-password warning.
   /// Returns the password, or null on cancel.
-  Future<String?> _askBackupPassword() async {
-    final pw = TextEditingController();
-    final confirm = TextEditingController();
-    var obscure1 = true;
-    var obscure2 = true;
-    final result = await showDialog<String>(
+  Future<String?> _askBackupPassword() {
+    return showDialog<String>(
       context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDialogState) => AlertDialog(
-          title: const Text('Protect this backup'),
-          content: SizedBox(
-            width: dialogWidth(ctx),
-            child: ConstrainedBox(
-              constraints: BoxConstraints(
-                maxHeight: dialogMaxHeight(ctx, fraction: 0.85),
-              ),
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text(
-                      'If you forget this password, this backup cannot be recovered - CubbiFile does not keep a copy of it.',
-                    ),
-                    const SizedBox(height: AppSpacing.md),
-                    ValueListenableBuilder<TextEditingValue>(
-                      valueListenable: pw,
-                      builder: (context, v, child) {
-                        final len = v.text.length;
-                        final hint = len < 8
-                            ? 'Use at least 8 characters - a short phrase you can remember works well.'
-                            : len < 12
-                            ? 'Okay, but longer is safer.'
-                            : '12 characters or more.';
-                        return TextField(
-                          controller: pw,
-                          autofocus: true,
-                          textInputAction: TextInputAction.next,
-                          obscureText: obscure1,
-                          enableSuggestions: false,
-                          autocorrect: false,
-                          decoration: InputDecoration(
-                            labelText: 'Password',
-                            helperText: hint,
-                            border: const OutlineInputBorder(),
-                            suffixIcon: IconButton(
-                              icon: Icon(
-                                obscure1
-                                    ? Icons.visibility
-                                    : Icons.visibility_off,
-                              ),
-                              tooltip: obscure1
-                                  ? 'Show password'
-                                  : 'Hide password',
-                              onPressed: () =>
-                                  setDialogState(() => obscure1 = !obscure1),
-                            ),
-                          ),
-                        );
-                      },
-                    ),
-                    const SizedBox(height: AppSpacing.md),
-                    ValueListenableBuilder<TextEditingValue>(
-                      valueListenable: confirm,
-                      builder: (context, v, child) {
-                        final mismatch = v.text.isNotEmpty && v.text != pw.text;
-                        return TextField(
-                          controller: confirm,
-                          textInputAction: TextInputAction.done,
-                          obscureText: obscure2,
-                          enableSuggestions: false,
-                          autocorrect: false,
-                          decoration: InputDecoration(
-                            labelText: 'Confirm password',
-                            errorText: mismatch
-                                ? "Those passwords do not match"
-                                : null,
-                            border: const OutlineInputBorder(),
-                            suffixIcon: IconButton(
-                              icon: Icon(
-                                obscure2
-                                    ? Icons.visibility
-                                    : Icons.visibility_off,
-                              ),
-                              tooltip: obscure2
-                                  ? 'Show confirm password'
-                                  : 'Hide confirm password',
-                              onPressed: () =>
-                                  setDialogState(() => obscure2 = !obscure2),
-                            ),
-                          ),
-                        );
-                      },
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('Cancel'),
-            ),
-            ValueListenableBuilder<TextEditingValue>(
-              valueListenable: pw,
-              builder: (context, v1, child) =>
-                  ValueListenableBuilder<TextEditingValue>(
-                    valueListenable: confirm,
-                    builder: (context, v2, child) => FilledButton(
-                      onPressed: (v1.text.length >= 8 && v1.text == v2.text)
-                          ? () => Navigator.pop(ctx, pw.text)
-                          : null,
-                      child: const Text('Protect backup'),
-                    ),
-                  ),
-            ),
-          ],
-        ),
-      ),
+      builder: (_) => const _BackupPasswordDialog(),
     );
-    pw.dispose();
-    confirm.dispose();
-    return result;
   }
 
   /// Unlock dialog loop for .bak intake: retries on wrong password
@@ -479,74 +363,16 @@ class _LibraryScreenState extends State<LibraryScreen> {
     final bytes = utf8.encode(rawText);
     String? errorText;
     while (mounted) {
-      final controller = TextEditingController();
-      var obscure = true;
       if (!mounted) return null;
       final password = await showDialog<String>(
         context: context,
-        builder: (ctx) => StatefulBuilder(
-          builder: (ctx, setDialogState) => AlertDialog(
-            title: Text('Unlock ${env.appName} backup'),
-            content: SizedBox(
-              width: dialogWidth(ctx),
-              child: ConstrainedBox(
-                constraints: BoxConstraints(
-                  maxHeight: dialogMaxHeight(ctx, fraction: 0.85),
-                ),
-                child: SingleChildScrollView(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text('Created ${_fmtDate(env.createdAt)}'),
-                      const SizedBox(height: AppSpacing.md),
-                      TextField(
-                        controller: controller,
-                        obscureText: obscure,
-                        enableSuggestions: false,
-                        autocorrect: false,
-                        autofocus: true,
-                        decoration: InputDecoration(
-                          labelText: 'Backup password',
-                          errorText: errorText,
-                          border: const OutlineInputBorder(),
-                          suffixIcon: IconButton(
-                            icon: Icon(
-                              obscure ? Icons.visibility : Icons.visibility_off,
-                            ),
-                            tooltip: obscure
-                                ? 'Show password'
-                                : 'Hide password',
-                            onPressed: () =>
-                                setDialogState(() => obscure = !obscure),
-                          ),
-                        ),
-                        onSubmitted: (v) => Navigator.pop(ctx, v),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(ctx),
-                child: const Text('Cancel'),
-              ),
-              ValueListenableBuilder<TextEditingValue>(
-                valueListenable: controller,
-                builder: (context, v, child) => FilledButton(
-                  onPressed: v.text.isEmpty
-                      ? null
-                      : () => Navigator.pop(ctx, controller.text),
-                  child: const Text('Unlock'),
-                ),
-              ),
-            ],
-          ),
+        builder: (_) => _UnlockBackupDialog(
+          appName: env.appName,
+          createdAt: env.createdAt,
+          initialErrorText: errorText,
+          formatDate: _fmtDate,
         ),
       );
-      controller.dispose();
       if (password == null || !mounted) return null;
       try {
         return await restoreFromBytesIsolated(bytes, password);
@@ -1636,47 +1462,47 @@ class _LibraryScreenState extends State<LibraryScreen> {
   }
 
   Future<void> _editTags(AppMeta meta) async {
-    final controller = TextEditingController(text: meta.tags.join(', '));
-    final ok = await showDialog<bool>(
+    final text = await showDialog<String>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text('Tags for ${meta.name}'),
-        content: SizedBox(
-          width: dialogWidth(ctx),
-          child: ConstrainedBox(
-            constraints: BoxConstraints(
-              maxHeight: dialogMaxHeight(ctx, fraction: 0.85),
-            ),
-            child: SingleChildScrollView(
-              child: TextField(
-                controller: controller,
-                autofocus: true,
-                textInputAction: TextInputAction.done,
-                decoration: const InputDecoration(
-                  labelText: 'Tags',
-                  hintText: 'Separate tags with commas, e.g. health, work',
-                  border: OutlineInputBorder(),
+      builder: (ctx) => DialogOwner<TextEditingController>(
+        create: () => TextEditingController(text: meta.tags.join(', ')),
+        dispose: (controller) => controller.dispose(),
+        builder: (ctx, controller) => AlertDialog(
+          title: Text('Tags for ${meta.name}'),
+          content: SizedBox(
+            width: dialogWidth(ctx),
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                maxHeight: dialogMaxHeight(ctx, fraction: 0.85),
+              ),
+              child: SingleChildScrollView(
+                child: TextField(
+                  controller: controller,
+                  autofocus: true,
+                  textInputAction: TextInputAction.done,
+                  decoration: const InputDecoration(
+                    labelText: 'Tags',
+                    hintText: 'Separate tags with commas, e.g. health, work',
+                    border: OutlineInputBorder(),
+                  ),
                 ),
               ),
             ),
           ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, controller.text),
+              child: const Text('Save'),
+            ),
+          ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Save'),
-          ),
-        ],
       ),
     );
-    // Dispose on every path: the cancel path used to leak the controller.
-    final text = controller.text;
-    controller.dispose();
-    if (ok != true) return;
+    if (text == null) return;
     final parsed = <String>[];
     for (final raw in text.split(',')) {
       final t = raw.trim().toLowerCase();
@@ -2249,86 +2075,91 @@ class _LibraryScreenState extends State<LibraryScreen> {
   }
 
   Future<void> _renameApp(AppMeta a) async {
-    final controller = TextEditingController(text: a.name);
-    controller.selection = TextSelection(
-      baseOffset: 0,
-      extentOffset: controller.text.length,
-    );
-    final saved = await showDialog<bool>(
+    final rawName = await showDialog<String>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Rename app'),
-        content: SizedBox(
-          width: dialogWidth(ctx),
-          child: ConstrainedBox(
-            constraints: BoxConstraints(
-              maxHeight: dialogMaxHeight(ctx, fraction: 0.85),
-            ),
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  ValueListenableBuilder<TextEditingValue>(
-                    valueListenable: controller,
-                    builder: (context, v, child) {
-                      final normalized = normalizeAppName(v.text);
-                      final err = appNameError(
-                        normalized,
-                        self: a,
-                        apps: store.apps,
-                      );
-                      return TextField(
-                        controller: controller,
-                        autofocus: true,
-                        decoration: InputDecoration(
-                          labelText: 'App name',
-                          helperText:
-                              'Shown in your library. This does not change the app file itself.',
-                          errorText: err,
-                          border: const OutlineInputBorder(),
-                        ),
-                      );
-                    },
-                  ),
-                  const SizedBox(height: AppSpacing.md),
-                  Text(
-                    a.manifestId == null
-                        ? 'Heads up: this app has no app ID in its file, so future updates are matched by this name. After renaming, a future update may install as a separate copy instead of upgrading this app and its saved data.'
-                        : 'Future updates with the same app ID will still match this app.',
-                  ),
-                ],
+      builder: (ctx) => DialogOwner<TextEditingController>(
+        create: () {
+          final controller = TextEditingController(text: a.name);
+          controller.selection = TextSelection(
+            baseOffset: 0,
+            extentOffset: controller.text.length,
+          );
+          return controller;
+        },
+        dispose: (controller) => controller.dispose(),
+        builder: (ctx, controller) => AlertDialog(
+          title: const Text('Rename app'),
+          content: SizedBox(
+            width: dialogWidth(ctx),
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                maxHeight: dialogMaxHeight(ctx, fraction: 0.85),
+              ),
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    ValueListenableBuilder<TextEditingValue>(
+                      valueListenable: controller,
+                      builder: (context, v, child) {
+                        final normalized = normalizeAppName(v.text);
+                        final err = appNameError(
+                          normalized,
+                          self: a,
+                          apps: store.apps,
+                        );
+                        return TextField(
+                          controller: controller,
+                          autofocus: true,
+                          decoration: InputDecoration(
+                            labelText: 'App name',
+                            helperText:
+                                'Shown in your library. This does not change the app file itself.',
+                            errorText: err,
+                            border: const OutlineInputBorder(),
+                          ),
+                        );
+                      },
+                    ),
+                    const SizedBox(height: AppSpacing.md),
+                    Text(
+                      a.manifestId == null
+                          ? 'Heads up: this app has no app ID in its file, so future updates are matched by this name. After renaming, a future update may install as a separate copy instead of upgrading this app and its saved data.'
+                          : 'Future updates with the same app ID will still match this app.',
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Cancel'),
+            ),
+            ValueListenableBuilder<TextEditingValue>(
+              valueListenable: controller,
+              builder: (context, v, child) {
+                final normalized = normalizeAppName(v.text);
+                final ok =
+                    appNameError(normalized, self: a, apps: store.apps) ==
+                        null &&
+                    normalized != a.name;
+                return FilledButton(
+                  onPressed: ok
+                      ? () => Navigator.pop(ctx, controller.text)
+                      : null,
+                  child: const Text('Save name'),
+                );
+              },
+            ),
+          ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Cancel'),
-          ),
-          ValueListenableBuilder<TextEditingValue>(
-            valueListenable: controller,
-            builder: (context, v, child) {
-              final normalized = normalizeAppName(v.text);
-              final ok =
-                  appNameError(normalized, self: a, apps: store.apps) == null &&
-                  normalized != a.name;
-              return FilledButton(
-                onPressed: ok ? () => Navigator.pop(ctx, true) : null,
-                child: const Text('Save name'),
-              );
-            },
-          ),
-        ],
       ),
     );
-    if (saved != true || !mounted) {
-      controller.dispose();
-      return;
-    }
-    final newName = normalizeAppName(controller.text);
-    controller.dispose();
+    if (rawName == null || !mounted) return;
+    final newName = normalizeAppName(rawName);
     try {
       await store.renameApp(a, newName);
     } catch (e) {
@@ -2355,9 +2186,6 @@ class _LibraryScreenState extends State<LibraryScreen> {
     } catch (_) {}
     final declaredPerms = manifest?.declaredPermissions ?? const <String>[];
     final declaredHosts = manifest?.declaredHosts ?? const <String>[];
-    final nameController = TextEditingController(
-      text: copyNameFor(a, store.apps),
-    );
     final approvedPerms = <String>{
       for (final p in declaredPerms)
         if (a.approvedPermissions.contains(p)) p,
@@ -2379,124 +2207,126 @@ class _LibraryScreenState extends State<LibraryScreen> {
       lastOpenedAt: DateTime.now(),
     );
     if (!mounted) return;
-    final ok = await showDialog<bool>(
+    final rawName = await showDialog<String>(
       context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDialogState) => AlertDialog(
-          title: const Text('Duplicate app?'),
-          content: SizedBox(
-            width: dialogWidth(ctx),
-            child: ConstrainedBox(
-              constraints: BoxConstraints(
-                maxHeight: dialogMaxHeight(ctx, fraction: 0.85),
-              ),
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'This creates a separate copy called "${a.name}" with the same code and a copy of its saved data as of now. The two apps will not share changes afterwards.',
-                    ),
-                    const SizedBox(height: AppSpacing.md),
-                    ValueListenableBuilder<TextEditingValue>(
-                      valueListenable: nameController,
-                      builder: (context, v, child) {
-                        final err = appNameError(
-                          normalizeAppName(v.text),
-                          self: dummy,
-                          apps: store.apps,
-                        );
-                        return TextField(
-                          controller: nameController,
-                          autofocus: true,
-                          textInputAction: TextInputAction.done,
-                          decoration: InputDecoration(
-                            labelText: 'Name for the copy',
-                            errorText: err,
-                            border: const OutlineInputBorder(),
-                          ),
-                        );
-                      },
-                    ),
-                    if (declaredPerms.isNotEmpty ||
-                        declaredHosts.isNotEmpty) ...[
-                      const SizedBox(height: AppSpacing.md),
-                      for (final perm in declaredPerms)
-                        SwitchListTile(
-                          contentPadding: EdgeInsets.zero,
-                          title: Text(permissionLabel(perm)),
-                          subtitle: const Text(
-                            'This copy may show system notifications',
-                          ),
-                          value: approvedPerms.contains(perm),
-                          onChanged: (v) => setDialogState(() {
-                            v
-                                ? approvedPerms.add(perm)
-                                : approvedPerms.remove(perm);
-                          }),
-                        ),
-                      for (final host in declaredHosts)
-                        SwitchListTile(
-                          contentPadding: EdgeInsets.zero,
-                          title: Text('Network access to $host'),
-                          subtitle: const Text(
-                            'This copy may contact this host (https only)',
-                          ),
-                          value: approvedHosts.contains(host),
-                          onChanged: (v) => setDialogState(() {
-                            v
-                                ? approvedHosts.add(host)
-                                : approvedHosts.remove(host);
-                          }),
-                        ),
+      builder: (ctx) => DialogOwner<TextEditingController>(
+        create: () => TextEditingController(text: copyNameFor(a, store.apps)),
+        dispose: (nameController) => nameController.dispose(),
+        builder: (ctx, nameController) => StatefulBuilder(
+          builder: (ctx, setDialogState) => AlertDialog(
+            title: const Text('Duplicate app?'),
+            content: SizedBox(
+              width: dialogWidth(ctx),
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxHeight: dialogMaxHeight(ctx, fraction: 0.85),
+                ),
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
                       Text(
-                        'The copy starts with what you choose here. You can change this later in Permissions.',
-                        style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
-                          color: Theme.of(ctx).colorScheme.onSurfaceVariant,
+                        'This creates a separate copy called "${a.name}" with the same code and a copy of its saved data as of now. The two apps will not share changes afterwards.',
+                      ),
+                      const SizedBox(height: AppSpacing.md),
+                      ValueListenableBuilder<TextEditingValue>(
+                        valueListenable: nameController,
+                        builder: (context, v, child) {
+                          final err = appNameError(
+                            normalizeAppName(v.text),
+                            self: dummy,
+                            apps: store.apps,
+                          );
+                          return TextField(
+                            controller: nameController,
+                            autofocus: true,
+                            textInputAction: TextInputAction.done,
+                            decoration: InputDecoration(
+                              labelText: 'Name for the copy',
+                              errorText: err,
+                              border: const OutlineInputBorder(),
+                            ),
+                          );
+                        },
+                      ),
+                      if (declaredPerms.isNotEmpty ||
+                          declaredHosts.isNotEmpty) ...[
+                        const SizedBox(height: AppSpacing.md),
+                        for (final perm in declaredPerms)
+                          SwitchListTile(
+                            contentPadding: EdgeInsets.zero,
+                            title: Text(permissionLabel(perm)),
+                            subtitle: const Text(
+                              'This copy may show system notifications',
+                            ),
+                            value: approvedPerms.contains(perm),
+                            onChanged: (v) => setDialogState(() {
+                              v
+                                  ? approvedPerms.add(perm)
+                                  : approvedPerms.remove(perm);
+                            }),
+                          ),
+                        for (final host in declaredHosts)
+                          SwitchListTile(
+                            contentPadding: EdgeInsets.zero,
+                            title: Text('Network access to $host'),
+                            subtitle: const Text(
+                              'This copy may contact this host (https only)',
+                            ),
+                            value: approvedHosts.contains(host),
+                            onChanged: (v) => setDialogState(() {
+                              v
+                                  ? approvedHosts.add(host)
+                                  : approvedHosts.remove(host);
+                            }),
+                          ),
+                        Text(
+                          'The copy starts with what you choose here. You can change this later in Permissions.',
+                          style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
+                            color: Theme.of(ctx).colorScheme.onSurfaceVariant,
+                          ),
                         ),
+                      ],
+                      const SizedBox(height: AppSpacing.md),
+                      const Text(
+                        'Tags are copied. Safety snapshots are not. Anything stored only inside the app page - not in its CubbiFile database - is not copied.',
                       ),
                     ],
-                    const SizedBox(height: AppSpacing.md),
-                    const Text(
-                      'Tags are copied. Safety snapshots are not. Anything stored only inside the app page - not in its CubbiFile database - is not copied.',
-                    ),
-                  ],
+                  ),
                 ),
               ),
             ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('Cancel'),
+              ),
+              ValueListenableBuilder<TextEditingValue>(
+                valueListenable: nameController,
+                builder: (context, v, child) {
+                  final valid =
+                      appNameError(
+                        normalizeAppName(v.text),
+                        self: dummy,
+                        apps: store.apps,
+                      ) ==
+                      null;
+                  return FilledButton(
+                    onPressed: valid
+                        ? () => Navigator.pop(ctx, nameController.text)
+                        : null,
+                    child: const Text('Make copy'),
+                  );
+                },
+              ),
+            ],
           ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('Cancel'),
-            ),
-            ValueListenableBuilder<TextEditingValue>(
-              valueListenable: nameController,
-              builder: (context, v, child) {
-                final valid =
-                    appNameError(
-                      normalizeAppName(v.text),
-                      self: dummy,
-                      apps: store.apps,
-                    ) ==
-                    null;
-                return FilledButton(
-                  onPressed: valid ? () => Navigator.pop(ctx, true) : null,
-                  child: const Text('Make copy'),
-                );
-              },
-            ),
-          ],
         ),
       ),
     );
-    if (ok != true || !mounted) {
-      nameController.dispose();
-      return;
-    }
-    final newName = normalizeAppName(nameController.text);
-    nameController.dispose();
+    if (rawName == null || !mounted) return;
+    final newName = normalizeAppName(rawName);
     BuildContext? busyCtx;
     unawaited(
       showDialog<void>(
@@ -3392,6 +3222,222 @@ class _LibraryScreenState extends State<LibraryScreen> {
                 ),
               ),
             ),
+    );
+  }
+}
+
+class _BackupPasswordDialog extends StatefulWidget {
+  const _BackupPasswordDialog();
+
+  @override
+  State<_BackupPasswordDialog> createState() => _BackupPasswordDialogState();
+}
+
+class _BackupPasswordDialogState extends State<_BackupPasswordDialog> {
+  final pw = TextEditingController();
+  final confirm = TextEditingController();
+  bool obscure1 = true;
+  bool obscure2 = true;
+
+  @override
+  void dispose() {
+    pw.dispose();
+    confirm.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Protect this backup'),
+      content: SizedBox(
+        width: dialogWidth(context),
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxHeight: dialogMaxHeight(context, fraction: 0.85),
+          ),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'If you forget this password, this backup cannot be recovered - CubbiFile does not keep a copy of it.',
+                ),
+                const SizedBox(height: AppSpacing.md),
+                ValueListenableBuilder<TextEditingValue>(
+                  valueListenable: pw,
+                  builder: (context, v, child) {
+                    final len = v.text.length;
+                    final hint = len < 8
+                        ? 'Use at least 8 characters - a short phrase you can remember works well.'
+                        : len < 12
+                        ? 'Okay, but longer is safer.'
+                        : '12 characters or more.';
+                    return TextField(
+                      controller: pw,
+                      autofocus: true,
+                      textInputAction: TextInputAction.next,
+                      obscureText: obscure1,
+                      enableSuggestions: false,
+                      autocorrect: false,
+                      decoration: InputDecoration(
+                        labelText: 'Password',
+                        helperText: hint,
+                        border: const OutlineInputBorder(),
+                        suffixIcon: IconButton(
+                          icon: Icon(
+                            obscure1 ? Icons.visibility : Icons.visibility_off,
+                          ),
+                          tooltip: obscure1 ? 'Show password' : 'Hide password',
+                          onPressed: () => setState(() => obscure1 = !obscure1),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+                const SizedBox(height: AppSpacing.md),
+                ValueListenableBuilder<TextEditingValue>(
+                  valueListenable: confirm,
+                  builder: (context, v, child) {
+                    final mismatch = v.text.isNotEmpty && v.text != pw.text;
+                    return TextField(
+                      controller: confirm,
+                      textInputAction: TextInputAction.done,
+                      obscureText: obscure2,
+                      enableSuggestions: false,
+                      autocorrect: false,
+                      decoration: InputDecoration(
+                        labelText: 'Confirm password',
+                        errorText: mismatch
+                            ? "Those passwords do not match"
+                            : null,
+                        border: const OutlineInputBorder(),
+                        suffixIcon: IconButton(
+                          icon: Icon(
+                            obscure2 ? Icons.visibility : Icons.visibility_off,
+                          ),
+                          tooltip: obscure2
+                              ? 'Show confirm password'
+                              : 'Hide confirm password',
+                          onPressed: () => setState(() => obscure2 = !obscure2),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        ValueListenableBuilder<TextEditingValue>(
+          valueListenable: pw,
+          builder: (context, v1, child) =>
+              ValueListenableBuilder<TextEditingValue>(
+                valueListenable: confirm,
+                builder: (context, v2, child) => FilledButton(
+                  onPressed: (v1.text.length >= 8 && v1.text == v2.text)
+                      ? () => Navigator.pop(context, pw.text)
+                      : null,
+                  child: const Text('Protect backup'),
+                ),
+              ),
+        ),
+      ],
+    );
+  }
+}
+
+class _UnlockBackupDialog extends StatefulWidget {
+  final String appName;
+  final DateTime createdAt;
+  final String? initialErrorText;
+  final String Function(DateTime) formatDate;
+
+  const _UnlockBackupDialog({
+    required this.appName,
+    required this.createdAt,
+    required this.initialErrorText,
+    required this.formatDate,
+  });
+
+  @override
+  State<_UnlockBackupDialog> createState() => _UnlockBackupDialogState();
+}
+
+class _UnlockBackupDialogState extends State<_UnlockBackupDialog> {
+  final controller = TextEditingController();
+  bool obscure = true;
+
+  @override
+  void dispose() {
+    controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text('Unlock ${widget.appName} backup'),
+      content: SizedBox(
+        width: dialogWidth(context),
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxHeight: dialogMaxHeight(context, fraction: 0.85),
+          ),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('Created ${widget.formatDate(widget.createdAt)}'),
+                const SizedBox(height: AppSpacing.md),
+                TextField(
+                  controller: controller,
+                  obscureText: obscure,
+                  enableSuggestions: false,
+                  autocorrect: false,
+                  autofocus: true,
+                  decoration: InputDecoration(
+                    labelText: 'Backup password',
+                    errorText: widget.initialErrorText,
+                    border: const OutlineInputBorder(),
+                    suffixIcon: IconButton(
+                      icon: Icon(
+                        obscure ? Icons.visibility : Icons.visibility_off,
+                      ),
+                      tooltip: obscure ? 'Show password' : 'Hide password',
+                      onPressed: () => setState(() => obscure = !obscure),
+                    ),
+                  ),
+                  onSubmitted: (v) => Navigator.pop(context, v),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        ValueListenableBuilder<TextEditingValue>(
+          valueListenable: controller,
+          builder: (context, v, child) => FilledButton(
+            onPressed: v.text.isEmpty
+                ? null
+                : () => Navigator.pop(context, controller.text),
+            child: const Text('Unlock'),
+          ),
+        ),
+      ],
     );
   }
 }

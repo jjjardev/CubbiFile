@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
+import '../dialog_owner.dart';
 import '../encrypted_backup.dart';
 import '../encrypted_library.dart';
 import '../models.dart';
@@ -191,82 +192,89 @@ class _SettingsScreenState extends State<SettingsScreen> {
   // Move-my-apps flows (rev2). Both directions stream through temp
   // files; the whole library is never held in memory.
   Future<String?> _askMovePassword({required bool confirm}) async {
-    final pw = TextEditingController();
-    final pw2 = TextEditingController();
     final result = await showDialog<String>(
       context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setLocal) => AlertDialog(
-          title: Text(
-            confirm ? 'Protect the move file' : 'Unlock the move file',
-          ),
-          content: SizedBox(
-            width: dialogWidth(ctx),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  confirm
-                      ? 'Set a password for this move file. If you forget it, this file cannot be opened. CubbiFile does not keep a copy of it.'
-                      : 'Only unlock move files you created. Enter the password set on the other phone.',
-                ),
-                const SizedBox(height: AppSpacing.md),
-                TextField(
-                  controller: pw,
-                  autofocus: true,
-                  obscureText: true,
-                  enableSuggestions: false,
-                  autocorrect: false,
-                  textInputAction: confirm
-                      ? TextInputAction.next
-                      : TextInputAction.done,
-                  decoration: const InputDecoration(
-                    labelText: 'Password',
-                    border: OutlineInputBorder(),
-                  ),
-                  onChanged: (_) => setLocal(() {}),
-                ),
-                if (confirm) ...[
-                  const SizedBox(height: AppSpacing.md),
-                  TextField(
-                    controller: pw2,
-                    obscureText: true,
-                    enableSuggestions: false,
-                    autocorrect: false,
-                    textInputAction: TextInputAction.done,
-                    decoration: InputDecoration(
-                      labelText: 'Confirm password',
-                      border: const OutlineInputBorder(),
-                      errorText: pw2.text.isNotEmpty && pw2.text != pw.text
-                          ? 'Those passwords do not match'
-                          : null,
+      builder: (ctx) => DialogOwner<(TextEditingController, TextEditingController)>(
+        create: () => (TextEditingController(), TextEditingController()),
+        dispose: (c) {
+          c.$1.dispose();
+          c.$2.dispose();
+        },
+        builder: (ctx, controllers) {
+          final pw = controllers.$1;
+          final pw2 = controllers.$2;
+          return StatefulBuilder(
+            builder: (ctx, setLocal) => AlertDialog(
+              title: Text(
+                confirm ? 'Protect the move file' : 'Unlock the move file',
+              ),
+              content: SizedBox(
+                width: dialogWidth(ctx),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      confirm
+                          ? 'Set a password for this move file. If you forget it, this file cannot be opened. CubbiFile does not keep a copy of it.'
+                          : 'Only unlock move files you created. Enter the password set on the other phone.',
                     ),
-                    onChanged: (_) => setLocal(() {}),
-                  ),
-                ],
+                    const SizedBox(height: AppSpacing.md),
+                    TextField(
+                      controller: pw,
+                      autofocus: true,
+                      obscureText: true,
+                      enableSuggestions: false,
+                      autocorrect: false,
+                      textInputAction: confirm
+                          ? TextInputAction.next
+                          : TextInputAction.done,
+                      decoration: const InputDecoration(
+                        labelText: 'Password',
+                        border: OutlineInputBorder(),
+                      ),
+                      onChanged: (_) => setLocal(() {}),
+                    ),
+                    if (confirm) ...[
+                      const SizedBox(height: AppSpacing.md),
+                      TextField(
+                        controller: pw2,
+                        obscureText: true,
+                        enableSuggestions: false,
+                        autocorrect: false,
+                        textInputAction: TextInputAction.done,
+                        decoration: InputDecoration(
+                          labelText: 'Confirm password',
+                          border: const OutlineInputBorder(),
+                          errorText: pw2.text.isNotEmpty && pw2.text != pw.text
+                              ? 'Those passwords do not match'
+                              : null,
+                        ),
+                        onChanged: (_) => setLocal(() {}),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(ctx),
+                  child: const Text('Cancel'),
+                ),
+                FilledButton(
+                  onPressed:
+                      pw.text.isNotEmpty && (!confirm || pw.text == pw2.text)
+                      ? () => Navigator.pop(ctx, pw.text)
+                      : null,
+                  child: const Text('Continue'),
+                ),
               ],
             ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: pw.text.isNotEmpty && (!confirm || pw.text == pw2.text)
-                  ? () => Navigator.pop(ctx, pw.text)
-                  : null,
-              child: const Text('Continue'),
-            ),
-          ],
-        ),
+          );
+        },
       ),
     );
-    final value = result;
-    pw.dispose();
-    pw2.dispose();
-    return value;
+    return result;
   }
 
   Future<T> _withBusy<T>(String label, Future<T> Function() run) async {
