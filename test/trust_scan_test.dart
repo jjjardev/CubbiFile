@@ -72,6 +72,20 @@ void main() {
     expect(scan.hasBuiltSql, isTrue);
   });
 
+  test('parameterized query near string concatenation stays clean', () {
+    const code = '''
+      <script>
+        async function render() {
+          var rows = await cubbifile.db.query('SELECT n FROM counts WHERE label LIKE ?', ['%a%']);
+          var msg = 'Save failed: ' + e.message;
+          await cubbifile.db.query("INSERT INTO counts(n) VALUES(?)", [n]);
+        }
+      </script>
+    ''';
+    final scan = scanForTrust(code: code, manifest: manifestWith());
+    expect(scan.hasBuiltSql, isFalse);
+  });
+
   test('notify without the notifications declaration is flagged', () {
     const code = 'cubbifile.notify("hi", "there");';
     final denied = scanForTrust(code: code, manifest: manifestWith());

@@ -71,24 +71,69 @@ final _remoteScriptPattern = RegExp(
 // quote character inside (device-caught false negative, 2026-12-15:
 // "WHERE name = '" + name slipped a whole-string regex).
 final _queryCallPattern = RegExp(r'\bdb\.query\(');
-final _builtSqlSegmentPatterns = <RegExp>[
-  // Any quoted chunk followed by concatenation within the call head.
+final _builtSqlArgPatterns = <RegExp>[
+  // Any quoted chunk followed by concatenation inside the SQL argument.
   RegExp(r'''["'][^;]{0,160}?["']\s*\+'''),
   // JS template interpolation.
   RegExp(r'`[^`]{0,160}?\$\{'),
   // Python f-string as the SQL argument.
   RegExp(r'''^\s*f["']'''),
-  // Python percent-formatting or str.format.
-  RegExp(r'%'),
+  // Python percent-formatting after a quoted string, or str.format.
+  RegExp(r'''["']\s*\%\s*[\(\[A-Za-z_]'''),
   RegExp(r'\.format\('),
 ];
 
+/// Extracts the first argument expression of a call whose '(' ends at
+/// [start], stopping at a top-level comma or closing paren. Scanning
+/// only the argument avoids flagging unrelated concatenation (or a
+/// LIKE '%x%' wildcard) later in the code, which used to warn every
+/// app that had any string concatenation within 200 chars of a query.
+String _firstCallArgument(String code, int start) {
+  final out = StringBuffer();
+  var depth = 0;
+  String? quote;
+  var escaped = false;
+  final limit = start + 600 > code.length ? code.length : start + 600;
+  for (var i = start; i < limit; i++) {
+    final ch = code[i];
+    if (quote != null) {
+      out.write(ch);
+      if (escaped) {
+        escaped = false;
+      } else if (ch == r'\') {
+        escaped = true;
+      } else if (ch == quote) {
+        quote = null;
+      }
+      continue;
+    }
+    if (ch == '"' || ch == "'" || ch == '`') {
+      quote = ch;
+      out.write(ch);
+      continue;
+    }
+    if (ch == '(' || ch == '[' || ch == '{') {
+      depth++;
+      out.write(ch);
+      continue;
+    }
+    if (ch == ')' || ch == ']' || ch == '}') {
+      if (depth == 0) break;
+      depth--;
+      out.write(ch);
+      continue;
+    }
+    if (ch == ',' && depth == 0) break;
+    if (ch == ';' && depth == 0) break;
+    out.write(ch);
+  }
+  return out.toString();
+}
+
 bool _hasBuiltSql(String code) {
   for (final m in _queryCallPattern.allMatches(code)) {
-    final start = m.end;
-    final end = start + 200 > code.length ? code.length : start + 200;
-    final segment = code.substring(start, end);
-    if (_builtSqlSegmentPatterns.any((p) => p.hasMatch(segment))) {
+    final arg = _firstCallArgument(code, m.end);
+    if (_builtSqlArgPatterns.any((p) => p.hasMatch(arg))) {
       return true;
     }
   }

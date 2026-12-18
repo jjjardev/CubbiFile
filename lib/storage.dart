@@ -172,6 +172,7 @@ class CubbiFileStore {
   final Map<String, int> _quiesced = {};
   final Map<String, List<Future<void> Function()>> _quiesceListeners = {};
   final Map<String, ValueNotifier<int>> _codeRevisions = {};
+  final Set<String> _pendingCodeNotify = {};
 
   /// True while an upgrade/rollback for [uuid] is in flight: bridge
   /// calls are refused so snapshots/dry-runs see a quiesced database
@@ -249,6 +250,10 @@ class CubbiFileStore {
     final n = (_quiesced[uuid] ?? 1) - 1;
     if (n <= 0) {
       _quiesced.remove(uuid);
+      if (_pendingCodeNotify.remove(uuid)) {
+        final rev = _codeRevisions[uuid];
+        if (rev != null) rev.value++;
+      }
     } else {
       _quiesced[uuid] = n;
     }
@@ -1715,6 +1720,13 @@ class CubbiFileStore {
   /// code-swap primitive for upgrade, rollback and reconcile.
   Future<void> writeCodeAtomically(AppMeta a, String code) async {
     await _writeFileAtomic(codeFile(a), code);
+    if (isQuiesced(a.uuid)) {
+      // Upgrade/rollback holds quiesce until its metadata save finishes:
+      // notify mounted runners only after the barrier lifts so their
+      // reload does not hit "App is updating" bridge refusals.
+      _pendingCodeNotify.add(a.uuid);
+      return;
+    }
     final rev = _codeRevisions[a.uuid];
     if (rev != null) rev.value++;
   }
