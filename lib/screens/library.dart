@@ -2901,25 +2901,6 @@ class _LibraryScreenState extends State<LibraryScreen> {
                 onChanged: (v) => setState(() => _query = v),
               ),
             ),
-          // Version/offline reassurance shows in both states:
-          // previously hidden exactly on first run).
-          Padding(
-            padding: const EdgeInsets.fromLTRB(
-              AppSpacing.lg,
-              0,
-              AppSpacing.lg,
-              AppSpacing.xs,
-            ),
-            child: Align(
-              alignment: Alignment.centerLeft,
-              child: Text(
-                'CubbiFile $kHostVersion · works fully offline',
-                style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                  color: Theme.of(context).colorScheme.onSurfaceVariant,
-                ),
-              ),
-            ),
-          ),
           if (store.apps.any((a) => a.tags.isNotEmpty))
             SizedBox(
               // 56: 48px-tall chips clipped at large text scales.

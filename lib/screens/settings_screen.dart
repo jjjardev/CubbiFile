@@ -145,7 +145,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           const SizedBox(height: AppSpacing.xxl),
           Text('About', style: theme.textTheme.titleMedium),
           const SizedBox(height: AppSpacing.sm),
-          Text('CubbiFile $kHostVersion'),
+          Text('CubbiFile $kHostVersion · works fully offline'),
           const SizedBox(height: AppSpacing.md),
           const Text(
             'Runs your single-file apps fully offline - no account, no servers. Each app keeps its own private database on this device.',

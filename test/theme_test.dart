@@ -69,7 +69,8 @@ void main() {
       expect(find.text('Open a file'), findsOneWidget);
       expect(find.text('Copy CubbiFile Apps link'), findsOneWidget);
       expect(find.textContaining('cubbifile-apps'), findsWidgets);
-      expect(find.textContaining('works fully offline'), findsOneWidget);
+      // Version/offline line lives in Settings > About now, not the library.
+      expect(find.textContaining('works fully offline'), findsNothing);
     });
   });
 
