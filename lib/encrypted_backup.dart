@@ -18,11 +18,14 @@ import 'package:flutter/foundation.dart' show compute;
 ///  ciphertext:b64(AES-GCM output, tag appended)}
 ///
 /// KDF is hand-rolled PBKDF2-HMAC-SHA256 (NOT encrypt's Key.stretch,
-/// which is PBKDF2-HMAC-SHA1 at 100 iterations). AAD binds
-/// magic|version|algo|iterations|salt|nonce|appName|createdAt so
-/// header tampering (including the displayed app name and date)
-/// fails authentication. Wrong password and tampered ciphertext are
-/// indistinguishable under GCM: both surface as BakAuthException.
+/// which is PBKDF2-HMAC-SHA1 at 100 iterations). Current AAD binds
+/// magic|version|algo|iterations|salt|nonce|tagBytes|appName|createdAt;
+/// v1.0.0 envelopes authenticate without the tagBytes segment and are
+/// still accepted via GCM-verified legacy fallback. tagBytes is also
+/// required to be 16 in the header, so header tampering (including the
+/// displayed app name and date) fails authentication. Wrong password and
+/// tampered ciphertext are indistinguishable under GCM: both surface as
+/// BakAuthException.
 
 const String kBakMagic = 'cubbifile-bak';
 const int kBakVersion = 1;

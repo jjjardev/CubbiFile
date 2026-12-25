@@ -172,6 +172,9 @@ void main() {
         expect(rawJs.startsWith('<script>'), isFalse);
         expect(rawJs.trim().endsWith('</script>'), isFalse);
         expect(rawJs, contains('window.cubbifile.py'));
+        // Call site must pass raw JS to UserScript.source, not HTML markup.
+        final runnerSrc = File('lib/screens/runner.dart').readAsStringSync();
+        expect(runnerSrc, contains('wrapInScriptTag: false'));
       },
     );
 

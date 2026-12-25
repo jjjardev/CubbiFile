@@ -2080,6 +2080,7 @@ window.cubbifile = (() => {
                     source: hybridRuntimeScript(
                       _hybridBlocks,
                       relayToken: _pyRelayToken,
+                      wrapInScriptTag: false,
                     ),
                     injectionTime: UserScriptInjectionTime.AT_DOCUMENT_START,
                     forMainFrameOnly: true,
