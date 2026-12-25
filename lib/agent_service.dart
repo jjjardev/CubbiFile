@@ -280,9 +280,8 @@ String _formatLabel(AppFormat f) => switch (f) {
       'The provider address must use https (http is allowed only for localhost or a loopback IP on this phone).',
     );
   }
-  final origin =
-      '${uri.scheme}://${uri.host}${uri.hasPort ? ':${uri.port}' : ''}';
-  return (uri: uri, origin: origin);
+  // Uri.origin brackets IPv6 hosts correctly (`http://[::1]:8080`).
+  return (uri: uri, origin: uri.origin);
 }
 
 /// Scrubs credential-shaped text from strings that will be shown
@@ -373,7 +372,13 @@ Future<AgentReply> httpAgentTransport(AgentRequest request) async {
     );
     final buffer = StringBuffer();
     final bodyWatch = Stopwatch()..start();
-    await for (final chunk in response.transform(utf8.decoder)) {
+    // A stalled body must time out even when no chunk ever arrives:
+    // close() only bounds response headers, and elapsed checks inside
+    // the loop only run on chunks (D108).
+    await for (final chunk
+        in response
+            .transform(utf8.decoder)
+            .timeout(Duration(seconds: request.timeoutSeconds))) {
       if (bodyWatch.elapsed > Duration(seconds: request.timeoutSeconds)) {
         throw const AgentException(
           'The provider took too long to reply. Nothing was installed.',
@@ -741,6 +746,28 @@ Future<(List<String>, List<String>)> verifyAgentImproveCandidate(
                 'CubbiFile settings (kv) would change during setup. Setup steps must not touch settings.',
               );
             }
+            // Row counts alone miss destructive in-place edits such as
+            // `UPDATE items SET name = 'WIPED';` (D108). Compare a
+            // canonical content digest over the pre-upgrade column set
+            // so added columns/tables remain allowed but edited values
+            // are rejected.
+            final beforeDigest = await store.dbRowContentDigest(probe);
+            final afterDigest = await store.dbRowContentDigest(
+              copy,
+              compareColumns: beforeDigest.columns,
+            );
+            for (final entry in beforeDigest.rowDigests.entries) {
+              if (afterDigest.rowDigests[entry.key] != entry.value) {
+                failures.add(
+                  'Saved data in table ${entry.key} would be changed during setup. Existing rows and values must be preserved.',
+                );
+              }
+            }
+            if (afterDigest.kvDigest != beforeDigest.kvDigest) {
+              failures.add(
+                'CubbiFile settings (kv) values would change during setup. Setup steps must not touch settings.',
+              );
+            }
           }
         }
       } catch (e) {
@@ -1065,7 +1092,7 @@ Future<AppMeta> installAgentCandidate(
   CubbiFileStore store, {
   required String code,
   required String formatLabel,
-  String sourceLabel = 'Created with AI on this phone (prototype)',
+  String sourceLabel = 'Created with AI on this phone',
 }) async {
   final manifest = parseManifest(code);
   final declaredP = manifest?.declaredPermissions ?? const <String>[];

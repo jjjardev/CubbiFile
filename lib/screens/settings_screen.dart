@@ -210,50 +210,58 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ),
               content: SizedBox(
                 width: dialogWidth(ctx),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      confirm
-                          ? 'Set a password for this move file. If you forget it, this file cannot be opened. CubbiFile does not keep a copy of it.'
-                          : 'Only unlock move files you created. Enter the password set on the other phone.',
-                    ),
-                    const SizedBox(height: AppSpacing.md),
-                    TextField(
-                      controller: pw,
-                      autofocus: true,
-                      obscureText: true,
-                      enableSuggestions: false,
-                      autocorrect: false,
-                      textInputAction: confirm
-                          ? TextInputAction.next
-                          : TextInputAction.done,
-                      decoration: const InputDecoration(
-                        labelText: 'Password',
-                        border: OutlineInputBorder(),
-                      ),
-                      onChanged: (_) => setLocal(() {}),
-                    ),
-                    if (confirm) ...[
-                      const SizedBox(height: AppSpacing.md),
-                      TextField(
-                        controller: pw2,
-                        obscureText: true,
-                        enableSuggestions: false,
-                        autocorrect: false,
-                        textInputAction: TextInputAction.done,
-                        decoration: InputDecoration(
-                          labelText: 'Confirm password',
-                          border: const OutlineInputBorder(),
-                          errorText: pw2.text.isNotEmpty && pw2.text != pw.text
-                              ? 'Those passwords do not match'
-                              : null,
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(
+                    maxHeight: dialogMaxHeight(ctx, fraction: 0.85),
+                  ),
+                  child: SingleChildScrollView(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          confirm
+                              ? 'Set a password for this move file. If you forget it, this file cannot be opened. CubbiFile does not keep a copy of it.'
+                              : 'Only unlock move files you created. Enter the password set on the other phone.',
                         ),
-                        onChanged: (_) => setLocal(() {}),
-                      ),
-                    ],
-                  ],
+                        const SizedBox(height: AppSpacing.md),
+                        TextField(
+                          controller: pw,
+                          autofocus: true,
+                          obscureText: true,
+                          enableSuggestions: false,
+                          autocorrect: false,
+                          textInputAction: confirm
+                              ? TextInputAction.next
+                              : TextInputAction.done,
+                          decoration: const InputDecoration(
+                            labelText: 'Password',
+                            border: OutlineInputBorder(),
+                          ),
+                          onChanged: (_) => setLocal(() {}),
+                        ),
+                        if (confirm) ...[
+                          const SizedBox(height: AppSpacing.md),
+                          TextField(
+                            controller: pw2,
+                            obscureText: true,
+                            enableSuggestions: false,
+                            autocorrect: false,
+                            textInputAction: TextInputAction.done,
+                            decoration: InputDecoration(
+                              labelText: 'Confirm password',
+                              border: const OutlineInputBorder(),
+                              errorText:
+                                  pw2.text.isNotEmpty && pw2.text != pw.text
+                                  ? 'Those passwords do not match'
+                                  : null,
+                            ),
+                            onChanged: (_) => setLocal(() {}),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
                 ),
               ),
               actions: [
@@ -371,12 +379,35 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final stamp = DateTime.now().millisecondsSinceEpoch;
     final bundleFile = File('${dir.path}/move-in-$stamp.cubbifilelib');
     try {
-      if (pickedFile.path != null) {
-        await File(pickedFile.path!).copy(bundleFile.path);
-      } else {
+      if (pickedFile.path == null) {
         _moveSnack('Could not open that file.');
         return;
       }
+      // Unified 32 MB intake cap counted during the read (D91).
+      final known = pickedFile.lengthSync();
+      if (known != null && known > kMaxIntakeBytes) {
+        _moveSnack('That move file is over the 32 MB limit.');
+        return;
+      }
+      final out = bundleFile.openWrite();
+      var total = 0;
+      try {
+        await for (final chunk in File(pickedFile.path!).openRead()) {
+          total += chunk.length;
+          if (total > kMaxIntakeBytes) {
+            throw const FormatException('move file over 32 MB limit');
+          }
+          out.add(chunk);
+        }
+      } finally {
+        await out.close();
+      }
+    } on FormatException {
+      try {
+        if (await bundleFile.exists()) await bundleFile.delete();
+      } catch (_) {}
+      _moveSnack('That move file is over the 32 MB limit.');
+      return;
     } catch (e) {
       _moveSnack('Could not open that file: ${logSafeLine(e)}');
       return;

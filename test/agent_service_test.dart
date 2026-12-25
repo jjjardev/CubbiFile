@@ -2,6 +2,7 @@
 // never touch a network or a real key. Fixtures are the contract:
 // a good candidate verifies first try, a bad one gets repair
 // rounds with plain failure text, transport errors stop at once.
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
@@ -622,6 +623,21 @@ void main() {
       expect(failures.join(' '), contains('lose saved rows'));
     });
 
+    test(
+      'in-place row wipe with unchanged count fails content compare',
+      () async {
+        final (failures, _) = await verifyAgentImproveCandidate(
+          store,
+          app: app,
+          currentCode: currentCode,
+          candidateCode: variant(
+            extraMigration: "UPDATE items SET name = 'WIPED';",
+          ),
+        );
+        expect(failures.join(' '), contains('would be changed'));
+      },
+    );
+
     test('installAgentUpgradeCandidate denies all declared caps', () async {
       final candidate = variant().replaceAll(
         '"permissions":[]',
@@ -639,6 +655,88 @@ void main() {
       final db = await store.dbFor(app);
       final rows = await db.query('items');
       expect(rows.length, 2);
+    });
+  });
+
+  group('httpAgentTransport (D108)', () {
+    late HttpServer server;
+    late Uri baseUrl;
+
+    setUp(() async {
+      // flutter_test patches HttpClient to answer 400 on all requests;
+      // restore the real client for loopback-only transport tests.
+      HttpOverrides.global = null;
+      server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      baseUrl = Uri.parse('http://127.0.0.1:${server.port}/v1');
+    });
+
+    tearDown(() async {
+      await server.close(force: true);
+    });
+
+    AgentRequest request({int timeoutSeconds = 3}) => AgentRequest(
+      baseUrl: baseUrl.toString(),
+      apiKey: 'loopback-test-key',
+      model: 'test-model',
+      messages: const [(role: 'user', content: 'hi')],
+      maxTokens: 1024,
+      timeoutSeconds: timeoutSeconds,
+    );
+
+    test('parses a valid OpenAI-compatible reply', () async {
+      server.listen((req) async {
+        final body = await utf8.decoder.bind(req).join();
+        expect(body, contains('"model":"test-model"'));
+        expect(req.headers.value('authorization'), 'Bearer loopback-test-key');
+        req.response
+          ..statusCode = 200
+          ..headers.contentType = ContentType.json
+          ..write(
+            jsonEncode({
+              'choices': [
+                {
+                  'message': {'content': 'hello'},
+                  'finish_reason': 'stop',
+                },
+              ],
+              'usage': {'total_tokens': 42},
+            }),
+          )
+          ..close();
+      });
+      final reply = await httpAgentTransport(request());
+      expect(reply.content, 'hello');
+      expect(reply.totalTokens, 42);
+      expect(reply.finishReason, 'stop');
+    });
+
+    test('stalled response body times out', () async {
+      server.listen((req) async {
+        req.response
+          ..statusCode = 200
+          ..headers.contentType = ContentType.json
+          ..write('{"choices":[');
+        // Never close: headers arrived, body stalls.
+      });
+      final sw = Stopwatch()..start();
+      await expectLater(
+        httpAgentTransport(request(timeoutSeconds: 1)),
+        throwsA(
+          isA<AgentException>().having(
+            (e) => e.message,
+            'message',
+            contains('took too long'),
+          ),
+        ),
+      );
+      expect(sw.elapsed, lessThan(const Duration(seconds: 3)));
+    });
+
+    test('IPv6 loopback origin keeps brackets', () {
+      expect(
+        validateAgentBaseUrl('http://[::1]:8080/v1').origin,
+        'http://[::1]:8080',
+      );
     });
   });
 }

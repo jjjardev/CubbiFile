@@ -45,10 +45,14 @@ class RunnerScreen extends StatefulWidget {
 class _RunnerScreenState extends State<RunnerScreen>
     with WidgetsBindingObserver {
   InAppWebViewController? _controller;
-  final String _token =
-      List<int>.generate(16, (_) => math.Random.secure().nextInt(256))
-          .map((b) => b.toRadixString(16).padLeft(2, '0'))
-          .join(); // CSPRNG bearer token, regenerated per run
+  static String _randomToken() => List<int>.generate(
+    16,
+    (_) => math.Random.secure().nextInt(256),
+  ).map((b) => b.toRadixString(16).padLeft(2, '0')).join();
+  final String _token = _randomToken(); // CSPRNG bearer token, per run
+  // Separate unforgeable relay-session token for the D55 Python bridge:
+  // page JS must not be able to call py.* via cubbifile._rawCall.
+  final String _pyRelayToken = _randomToken();
   final List<String> _console = [];
   // Notifier, not setState: the badge repaints alone instead
   // of rebuilding the whole scaffold (incl. the WebView widget) per
@@ -102,6 +106,7 @@ class _RunnerScreenState extends State<RunnerScreen>
   Future<void> _lock = Future.value();
   Manifest? _manifest;
   String _servedHtml = '';
+  List<String> _hybridBlocks = const [];
 
   AppMeta get app => widget.app;
 
@@ -266,22 +271,20 @@ class _RunnerScreenState extends State<RunnerScreen>
       return pythonHostPage(
         app.name,
         usage: _manifest?.usageText ?? parseManifest(clean)?.usageText ?? '',
+        relayToken: _pyRelayToken,
       );
     }
     if (app.format == 'hybrid') {
       final extracted = extractPythonBlocks(clean);
+      // Hybrid runtime is injected as a document-start user script so its
+      // relay token is not readable from the app-controlled DOM (D55).
       // Header CSP only (same delivery as the proven CLI page); a meta
       // CSP was observed to block worker module imports (F10 follow-up).
-      return _injectHybrid(extracted.html, extracted.blocks);
+      _hybridBlocks = extracted.blocks;
+      return extracted.html;
     }
+    _hybridBlocks = const [];
     return _injectCsp(clean);
-  }
-
-  String _injectHybrid(String html, List<String> blocks) {
-    final script = hybridRuntimeScript(blocks);
-    final idx = html.toLowerCase().lastIndexOf('</head>');
-    if (idx >= 0) return html.replaceRange(idx, idx, script);
-    return html + script;
   }
 
   String _injectCsp(String html) {
@@ -459,6 +462,18 @@ class _RunnerScreenState extends State<RunnerScreen>
     return '${u.scheme}://${u.host}${u.path}';
   }
 
+  static final RegExp _urlInLineRe = RegExp(r'\bhttps?://[^\s\x22\x27`<>]+');
+
+  /// Flatten app-supplied newlines, strip query strings from any URL in
+  /// the line (WebView console messages include failed-resource URLs),
+  /// and cap retained length (D67/D87).
+  static String _sanitizeLogLine(String raw) {
+    var s = raw.replaceAll(_newlineRe, ' ');
+    s = s.replaceAllMapped(_urlInLineRe, (m) => _urlForLog(m.group(0)!));
+    if (s.length > 16384) s = '${s.substring(0, 16384)}...';
+    return s;
+  }
+
   int _pendingLogErrors = 0;
   DateTime _lastLogFlush = DateTime.fromMillisecondsSinceEpoch(0);
   bool _logFlushScheduled = false;
@@ -467,8 +482,8 @@ class _RunnerScreenState extends State<RunnerScreen>
   /// most 10/second: a chatty app must not rebuild the
   /// whole scaffold per line.
   void _log(String line) {
-    // App-supplied lines must not forge host entries: flatten newlines.
-    line = line.replaceAll(_newlineRe, ' ');
+    // App-supplied lines must not forge host entries or leak URL queries.
+    line = _sanitizeLogLine(line);
     final stamp = DateTime.now();
     final hh = stamp.hour.toString().padLeft(2, '0');
     final mm = stamp.minute.toString().padLeft(2, '0');
@@ -620,10 +635,16 @@ class _RunnerScreenState extends State<RunnerScreen>
     }
     final method = payload['method']?.toString() ?? '';
     final args = (payload['args'] as Map?)?.cast<String, dynamic>() ?? {};
-    // Python-runtime bridge methods are for Python/hybrid apps only:
-    // plain HTML app JS must not reach net.post/transactions/source.
-    if (method.startsWith('py.') && app.format == 'html') {
-      return {'error': 'python bridge not available in HTML apps'};
+    // Python-runtime bridge methods are for Python/hybrid apps only and
+    // require the host-generated relay session token: untrusted page JS
+    // must not reach net.post/transactions/source via cubbifile._rawCall.
+    if (method.startsWith('py.')) {
+      if (app.format == 'html') {
+        return {'error': 'python bridge not available in HTML apps'};
+      }
+      if (payload['session'] != _pyRelayToken) {
+        return {'error': 'invalid relay session'};
+      }
     }
     switch (method) {
       case 'log':
@@ -808,6 +829,9 @@ class _RunnerScreenState extends State<RunnerScreen>
 
   // --- Python relay session (D55): worker -> page shim -> here. ---
   Future<dynamic> _pyQuery(Map<String, dynamic> args) async {
+    if (widget.store.isQuiesced(app.uuid)) {
+      return {'error': 'App is updating; close it and reopen in a moment'};
+    }
     final txn = _pyTxn;
     if (txn == null) return _dbQuery(args);
     final stale = await _pyTxnStaleRollback();
@@ -831,6 +855,9 @@ class _RunnerScreenState extends State<RunnerScreen>
   }
 
   Future<dynamic> _pyExecutemany(Map<String, dynamic> args) async {
+    if (widget.store.isQuiesced(app.uuid)) {
+      return {'error': 'App is updating; close it and reopen in a moment'};
+    }
     final sql = (args['sql'] ?? '').toString();
     final sets = ((args['paramsList'] as List?) ?? []).cast<dynamic>();
     if (sets.length > 1000) return {'error': 'executemany capped at 1000 rows'};
@@ -887,6 +914,9 @@ class _RunnerScreenState extends State<RunnerScreen>
   }
 
   Future<dynamic> _pyBegin() async {
+    if (widget.store.isQuiesced(app.uuid)) {
+      return {'error': 'App is updating; close it and reopen in a moment'};
+    }
     if (_pyTxnCompleter != null) return {'error': 'transaction already active'};
     // Assign the completer synchronously BEFORE any await, so a second
     // concurrent begin cannot slip past the check above.
@@ -894,10 +924,23 @@ class _RunnerScreenState extends State<RunnerScreen>
     _pyTxnCompleter = completer;
     _pyTxnError = null;
     _pyTxnSince = null;
+    // Count this transaction as in-flight bridge work before any await
+    // so quiesceApp cannot drain past it (D60/D90).
+    widget.store.bridgeEnter(app.uuid);
+    var released = false;
+    void release() {
+      if (released) return;
+      released = true;
+      widget.store.bridgeExit(app.uuid);
+    }
+
     final started = Completer<void>();
     try {
       final db = await widget.store.dbFor(app);
       await widget.store.ensureKvTable(db);
+      if (widget.store.isQuiesced(app.uuid)) {
+        throw StateError('quiesced during begin');
+      }
       _pyTxnFuture = db.transaction((txn) async {
         _pyTxn = txn;
         _pyTxnSince = DateTime.now();
@@ -910,12 +953,14 @@ class _RunnerScreenState extends State<RunnerScreen>
       });
       // Retain the failure for commit and rollback:
       // a failed commit must surface to Python, never a false ok.
-      _pyTxnFuture = _pyTxnFuture!.then(
-        (_) {},
-        onError: (Object e) {
-          _pyTxnError = e;
-        },
-      );
+      _pyTxnFuture = _pyTxnFuture!
+          .then(
+            (_) {},
+            onError: (Object e) {
+              _pyTxnError = e;
+            },
+          )
+          .whenComplete(release);
       await started.future.timeout(const Duration(seconds: 10));
     } catch (e) {
       if (!completer.isCompleted) {
@@ -924,6 +969,7 @@ class _RunnerScreenState extends State<RunnerScreen>
       _pyTxn = null;
       _pyTxnCompleter = null;
       _pyTxnFuture = null;
+      release();
       _log('py db.begin error: ${logSafeLine(e)}');
       return {'error': 'could not begin transaction'};
     }
@@ -972,8 +1018,13 @@ class _RunnerScreenState extends State<RunnerScreen>
   // Full range table lives in isPrivateAddress in domain/hosts.dart.
   bool _isPrivateAddress(InternetAddress a) => isPrivateAddress(a);
 
+  static final RegExp _credentialHeaderRe = RegExp(
+    r'(authorization|cookie|token|secret|api[-_]?key|session)',
+    caseSensitive: false,
+  );
+
   Future<bool> _hostAllowedForNet(Uri uri) async {
-    if (uri.scheme != 'https') return false;
+    if (uri.scheme != 'https' && uri.scheme != 'wss') return false;
     if (uri.port != 443) return false; // approved-host grants https:443
     if (!hostAllowed(uri.host, app.approvedHosts)) return false;
     try {
@@ -1004,7 +1055,7 @@ class _RunnerScreenState extends State<RunnerScreen>
       return {'error': 'host not approved or not public: ${uri.host}'};
     }
     var method = ((args['method'] ?? 'POST') as String).toUpperCase();
-    final body = (args['body'] ?? '').toString();
+    var body = (args['body'] ?? '').toString();
     if (body.length > 2 * 1024 * 1024) {
       return {'error': 'request body too large (2 MB cap)'};
     }
@@ -1046,13 +1097,18 @@ class _RunnerScreenState extends State<RunnerScreen>
             _log('network blocked redirect: ${next.host}');
             return {'error': 'redirect to unapproved host: ${next.host}'};
           }
-          // Never forward credentials across hosts on redirect.
+          // Never forward credentials or a request body across hosts
+          // on redirect (also covers 307/308 method preservation).
           if (next.host != currentUri.host) {
-            headersIn.removeWhere((k, _) => k.toLowerCase() == 'authorization');
+            headersIn.removeWhere(
+              (k, _) => _credentialHeaderRe.hasMatch(k.toLowerCase()),
+            );
+            body = '';
           }
           currentUri = next;
           if (resp.statusCode != 307 && resp.statusCode != 308) {
             method = 'GET';
+            body = '';
           }
           continue;
         }
@@ -1151,30 +1207,23 @@ class _RunnerScreenState extends State<RunnerScreen>
     final files = await FilePicker.pickFiles(type: FileType.any);
     final f = files.isEmpty ? null : files.single;
     if (f == null) return null;
-    // Cap counted DURING the read: metadata pre-check when a
-    // path is known, then a streamed read that aborts past the cap
-    // instead of materializing an oversized file first.
-    if (f.path != null) {
-      final knownSize = await File(f.path!).length();
-      if (knownSize > kMaxPickedFileBytes) {
-        return {'error': 'file too large (10 MB cap)'};
-      }
-      final out = BytesBuilder(copy: false);
-      var total = 0;
-      await for (final chunk in File(f.path!).openRead()) {
-        total += chunk.length;
-        if (total > kMaxPickedFileBytes) {
-          return {'error': 'file too large (10 MB cap)'};
-        }
-        out.add(chunk);
-      }
-      return {'name': f.name, 'bytesB64': base64Encode(out.takeBytes())};
-    }
-    final Uint8List bytes = await f.readAsBytes();
-    if (bytes.length > kMaxPickedFileBytes) {
+    // Cap counted DURING the read on every path (native file or
+    // in-memory/URI payload): metadata pre-check when known, then a
+    // streamed read that aborts past the cap (D91).
+    final knownSize = f.lengthSync();
+    if (knownSize != null && knownSize > kMaxPickedFileBytes) {
       return {'error': 'file too large (10 MB cap)'};
     }
-    return {'name': f.name, 'bytesB64': base64Encode(bytes)};
+    final out = BytesBuilder(copy: false);
+    var total = 0;
+    await for (final chunk in f.readAsByteStream()) {
+      total += chunk.length;
+      if (total > kMaxPickedFileBytes) {
+        return {'error': 'file too large (10 MB cap)'};
+      }
+      out.add(chunk);
+    }
+    return {'name': f.name, 'bytesB64': base64Encode(out.takeBytes())};
   }
 
   Future<dynamic> _exportText(Map<String, dynamic> args) async {
@@ -1864,7 +1913,7 @@ window.cubbifile = (() => {
     notify: function(t, b) { return call('notify', {title: String(t || ''), body: String(b || '')}); },
     pickFile: function() { return call('pickFile', {}); },
     exportText: function(f, t) { return call('exportText', {filename: String(f), text: String(t)}); },
-    py: { call: function() { return Promise.reject(new Error('Python runtime arrives in phase 2')); } }
+    py: { call: function() { return Promise.reject(new Error('Python bridge is not available in HTML apps')); } }
   };
 })();
 ''';
@@ -2025,6 +2074,15 @@ window.cubbifile = (() => {
                   injectionTime: UserScriptInjectionTime.AT_DOCUMENT_START,
                   forMainFrameOnly: true,
                 ),
+                if (app.format == 'hybrid')
+                  UserScript(
+                    source: hybridRuntimeScript(
+                      _hybridBlocks,
+                      relayToken: _pyRelayToken,
+                    ),
+                    injectionTime: UserScriptInjectionTime.AT_DOCUMENT_START,
+                    forMainFrameOnly: true,
+                  ),
               ]),
               onWebViewCreated: (controller) {
                 _controller = controller;
@@ -2265,12 +2323,15 @@ window.cubbifile = (() => {
                   }
                   if (uri.scheme == 'data' || uri.scheme == 'blob') return null;
                   final host = uri.host;
-                  if (hostAllowed(host, app.approvedHosts) &&
-                      uri.port == 443 &&
-                      (uri.scheme == 'https' || uri.scheme == 'wss')) {
+                  // Re-validate DNS for WebView subresources too: an
+                  // approved host resolving to loopback/LAN must not
+                  // bypass the host-mediated public-IP gate (D29/D57).
+                  if (await _hostAllowedForNet(uri)) {
                     return null;
                   }
-                  _log('network blocked: $host');
+                  _log(
+                    'network blocked (unapproved or non-public host): $host',
+                  );
                   return WebResourceResponse(
                     contentType: 'text/plain',
                     statusCode: 403,

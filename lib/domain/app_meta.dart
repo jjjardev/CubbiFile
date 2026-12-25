@@ -207,9 +207,10 @@ List<String> migrationSummary(List<Migration> migrations) {
     caseSensitive: false,
   );
   for (final mig in migrations) {
-    // Summaries scan comment-stripped SQL so `DROP/**/TABLE` cannot
-    // hide a destructive statement from the consent text.
-    final sql = stripSqlComments(mig.sql);
+    // Summaries scan comment- and literal-stripped SQL so neither
+    // `DROP/**/TABLE` nor `'DROP TABLE x'` in an INSERT hides or
+    // fakes a destructive statement in the consent text (D7/D45).
+    final sql = stripSqlLiterals(mig.sql);
     var matched = false;
     for (final m in createTable.allMatches(sql)) {
       out.add('Creates a new table: ${m.group(1)}');

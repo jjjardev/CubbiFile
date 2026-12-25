@@ -92,7 +92,9 @@ UpgradeApprovalSets resolveUpgradeApprovals(
         ),
       ],
       deniedPermissions: [
-        ...deniedPermissions,
+        ...deniedPermissions.where(
+          (x) => !p.approvedNewPermissions.contains(x),
+        ),
         ...newPermissions.where((x) => !p.approvedNewPermissions.contains(x)),
       ],
       approvedHosts: [
@@ -100,7 +102,7 @@ UpgradeApprovalSets resolveUpgradeApprovals(
         ...p.approvedNewHosts.where((x) => !approvedHosts.contains(x)),
       ],
       deniedHosts: [
-        ...deniedHosts,
+        ...deniedHosts.where((h) => !p.approvedNewHosts.contains(h)),
         ...newHosts.where((x) => !p.approvedNewHosts.contains(x)),
       ],
     ),
@@ -135,19 +137,12 @@ planCodeUpgrade(AppMeta meta, Manifest? manifest) {
   return (
     newSchema: newSchema,
     plan: plan,
+    // A previously denied permission/host that a new version declares
+    // must be re-asked, not silently denied forever (§4/D8).
     newPermissions: declaredP
-        .where(
-          (p) =>
-              !meta.approvedPermissions.contains(p) &&
-              !meta.deniedPermissions.contains(p),
-        )
+        .where((p) => !meta.approvedPermissions.contains(p))
         .toList(),
-    newHosts: declaredH
-        .where(
-          (h) =>
-              !meta.approvedHosts.contains(h) && !meta.deniedHosts.contains(h),
-        )
-        .toList(),
+    newHosts: declaredH.where((h) => !meta.approvedHosts.contains(h)).toList(),
     removedPermissions: meta.approvedPermissions
         .where((p) => !declaredP.contains(p))
         .toList(),
@@ -809,7 +804,15 @@ class CubbiFileStore {
     if (apps.any((a) => a.uuid == uuid)) {
       throw StateError('duplicate app uuid');
     }
-    final snap = await takeSnapshot(source, 'duplicate');
+    // Quiesce the source so the snapshot cannot race in-flight bridge
+    // writes on a second connection (D60).
+    await quiesceApp(source.uuid);
+    final File snap;
+    try {
+      snap = await takeSnapshot(source, 'duplicate');
+    } finally {
+      unquiesceApp(source.uuid);
+    }
     AppMeta? created;
     try {
       final companion = File(snap.path.replaceAll(RegExp(r'\.db$'), '.html'));
@@ -1181,7 +1184,6 @@ class CubbiFileStore {
         ..schemaVersion = info.newSchema
         ..manifestId = manifest?.id ?? meta.manifestId
         ..format = detectFormat(code).name
-        ..lastOpenedAt = DateTime.now()
         ..approvedPermissions = resolved.approvedPermissions
         ..deniedPermissions = resolved.deniedPermissions
         ..approvedHosts = resolved.approvedHosts
@@ -1343,15 +1345,77 @@ class CubbiFileStore {
     }
   }
 
+  /// Column lists and canonical content digests over the pre-upgrade
+  /// column set, read from a standalone copy file (never row values in
+  /// logs). Used by agent verification to detect in-place value edits
+  /// that preserve row counts (D108). Added columns/tables are allowed;
+  /// dropped pre-upgrade columns fail the digest query.
+  Future<
+    ({
+      Map<String, List<String>> columns,
+      Map<String, String> rowDigests,
+      String kvDigest,
+    })
+  >
+  dbRowContentDigest(
+    File dbFile, {
+    Map<String, List<String>>? compareColumns,
+  }) async {
+    final db = await openDatabase(dbFile.path, readOnly: true);
+    try {
+      final rows = await db.rawQuery(
+        "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name",
+      );
+      final columns = <String, List<String>>{};
+      final digests = <String, String>{};
+      var kvDigest = '';
+      for (final r in rows) {
+        final name = r['name'] as String;
+        final esc = name.replaceAll('"', '""');
+        final info = await db.rawQuery('PRAGMA table_info("$esc")');
+        final allCols = info.map((c) => c['name'] as String).toList();
+        columns[name] = allCols;
+        final useCols = compareColumns?[name] ?? allCols;
+        final sel = useCols
+            .map((c) => '"${c.replaceAll('"', '""')}"')
+            .join(', ');
+        final data = await db.rawQuery('SELECT $sel FROM "$esc"');
+        final encoded =
+            data
+                .map(
+                  (row) => [
+                    for (final c in useCols)
+                      row[c] is Uint8List
+                          ? base64Encode(row[c] as Uint8List)
+                          : row[c],
+                  ],
+                )
+                .map((r) => jsonEncode(r))
+                .toList()
+              ..sort();
+        final digest = sha256
+            .convert(utf8.encode(jsonEncode(encoded)))
+            .toString();
+        if (name == '_cubbifile_kv') {
+          kvDigest = digest;
+        } else {
+          digests[name] = digest;
+        }
+      }
+      return (columns: columns, rowDigests: digests, kvDigest: kvDigest);
+    } finally {
+      await db.close();
+    }
+  }
+
   /// Labeled snapshot: `<label>-<ts>-v<schema>.db` plus a code companion
   /// `<label>-<ts>-v<schema>.html` so rollback restores code AND data.
   Future<File> takeSnapshot(AppMeta a, String label) async {
     await closeDb(a.uuid);
     final dir = snapshotsDir(a);
     await dir.create(recursive: true);
-    // Free space first: pruning after the snapshot needs
-    // the very space that may be missing.
-    await pruneSnapshots(a);
+    // Never prune BEFORE the new snapshot succeeds: on a full disk that
+    // would destroy a committed rollback copy with no replacement (D66).
     final ts = DateTime.now().millisecondsSinceEpoch;
     final base = '$label-$ts-v${a.schemaVersion}';
     final dest = File('${dir.path}/$base.db');
@@ -2125,87 +2189,93 @@ class CubbiFileStore {
       final prePerms = List<String>.of(a.approvedPermissions);
       final preHosts = List<String>.of(a.approvedHosts);
       await quiesceApp(a.uuid);
-      File? safety;
       try {
-        safety = await takeSnapshot(a, 'preupgrade');
-        await writeUpgradeIntent(
-          a,
-          safety.path,
-          kind: 'restore',
-          target: {
-            'nodeId': t.id,
-            'db': nodeDb.path,
-            'html': nodeCode.path,
-            'includeData': includeData,
-          },
-          targetMeta: {
-            'version': t.version,
-            'schemaVersion': includeData ? t.schemaVersion : a.schemaVersion,
-            'manifestId': t.manifestId,
-            'format': t.format,
-          },
-          prevHeadId: prevHead?.id,
-        );
-        await closeDb(a.uuid);
-        if (includeData && t.hasDb) await replaceDbFile(nodeDb, a);
-        final code = await nodeCode.readAsString();
-        await writeCodeAtomically(a, code);
-        final parsed = parseManifest(code);
-        a
-          ..version = parsed?.version ?? t.version
-          ..manifestId = parsed?.id ?? t.manifestId
-          ..format = t.format;
-        if (includeData) a.schemaVersion = t.schemaVersion;
-        if (parsed != null) {
-          a.approvedPermissions = a.approvedPermissions
-              .where(parsed.declaredPermissions.contains)
-              .toList();
-          a.approvedHosts = a.approvedHosts
-              .where(parsed.declaredHosts.contains)
-              .toList();
-        }
-        await save();
-        await clearUpgradeIntent(a);
-      } catch (e) {
-        // In-session restore from the safety snapshot; if that fails
-        // the journal remains and reconcile rolls forward to target.
+        File? safety;
         try {
-          if (safety != null) {
-            await closeDb(a.uuid);
-            await replaceDbFile(safety, a);
-            final companion = File(
-              safety.path.replaceAll(RegExp(r'\.db$'), '.html'),
-            );
-            if (await companion.exists()) {
-              await writeCodeAtomically(a, await companion.readAsString());
-            }
-            a
-              ..version = preVersion
-              ..schemaVersion = preSchema
-              ..manifestId = preManifestId
-              ..format = preFormat
-              ..approvedPermissions = prePerms
-              ..approvedHosts = preHosts;
-            try {
-              await save();
-            } catch (_) {}
-            await clearUpgradeIntent(a);
+          safety = await takeSnapshot(a, 'preupgrade');
+          await writeUpgradeIntent(
+            a,
+            safety.path,
+            kind: 'restore',
+            target: {
+              'nodeId': t.id,
+              'db': nodeDb.path,
+              'html': nodeCode.path,
+              'codeHash': t.codeHash,
+              'dbHash': t.dbHash,
+              'includeData': includeData,
+            },
+            targetMeta: {
+              'version': t.version,
+              'schemaVersion': includeData ? t.schemaVersion : a.schemaVersion,
+              'manifestId': t.manifestId,
+              'format': t.format,
+            },
+            prevHeadId: prevHead?.id,
+          );
+          await closeDb(a.uuid);
+          if (includeData && t.hasDb) await replaceDbFile(nodeDb, a);
+          final code = await nodeCode.readAsString();
+          await writeCodeAtomically(a, code);
+          final parsed = parseManifest(code);
+          a
+            ..version = parsed?.version ?? t.version
+            ..manifestId = parsed?.id ?? t.manifestId
+            ..format = t.format;
+          if (includeData) a.schemaVersion = t.schemaVersion;
+          if (parsed != null) {
+            a.approvedPermissions = a.approvedPermissions
+                .where(parsed.declaredPermissions.contains)
+                .toList();
+            a.approvedHosts = a.approvedHosts
+                .where(parsed.declaredHosts.contains)
+                .toList();
           }
-        } catch (_) {}
-        rethrow;
+          await save();
+          await clearUpgradeIntent(a);
+        } catch (e) {
+          // In-session restore from the safety snapshot; if that fails
+          // the journal remains and reconcile rolls forward to target.
+          try {
+            if (safety != null) {
+              await closeDb(a.uuid);
+              await replaceDbFile(safety, a);
+              final companion = File(
+                safety.path.replaceAll(RegExp(r'\.db$'), '.html'),
+              );
+              if (await companion.exists()) {
+                await writeCodeAtomically(a, await companion.readAsString());
+              }
+              a
+                ..version = preVersion
+                ..schemaVersion = preSchema
+                ..manifestId = preManifestId
+                ..format = preFormat
+                ..approvedPermissions = prePerms
+                ..approvedHosts = preHosts;
+              try {
+                await save();
+              } catch (_) {}
+              await clearUpgradeIntent(a);
+            }
+          } catch (_) {}
+          rethrow;
+        }
+        // Record the restore node while still quiesced: _recordLocked
+        // closes/snapshots the DB and must not race live bridge writes.
+        final recorded = await _recordLocked(
+          a,
+          reason: includeData
+              ? HistoryReason.restore
+              : HistoryReason.restoreCodeOnly,
+          label: 'Restored from ${t.label}',
+          parentId: t.id,
+          restoredFromId: t.id,
+        );
+        return recorded;
       } finally {
         unquiesceApp(a.uuid);
       }
-      final recorded = await _recordLocked(
-        a,
-        reason: includeData
-            ? HistoryReason.restore
-            : HistoryReason.restoreCodeOnly,
-        label: 'Restored from ${t.label}',
-        parentId: t.id,
-        restoredFromId: t.id,
-      );
-      return recorded;
     });
   }
 
@@ -2239,6 +2309,10 @@ class CubbiFileStore {
               'schemaVersion': a.schemaVersion,
               'manifestId': a.manifestId,
               'format': a.format,
+              'approvedPermissions': a.approvedPermissions,
+              'deniedPermissions': a.deniedPermissions,
+              'approvedHosts': a.approvedHosts,
+              'deniedHosts': a.deniedHosts,
             },
       }),
     );
@@ -2278,7 +2352,22 @@ class CubbiFileStore {
           final tProblems = includeData && await tDb.exists()
               ? await fileIntegrityProblems(tDb)
               : <String>[];
+          // Verify the target files against the hashes recorded before
+          // the swap (D90/D102): a damaged history file must never be
+          // rolled forward onto while deleting the recovery journal.
+          final expectedCodeHash = target['codeHash']?.toString();
+          final expectedDbHash = target['dbHash']?.toString();
+          final codeHashOk =
+              expectedCodeHash == null ||
+              (await tHtml.exists() &&
+                  await _hashFile(tHtml) == expectedCodeHash);
+          final dbHashOk =
+              expectedDbHash == null ||
+              !includeData ||
+              (await tDb.exists() && await _hashFile(tDb) == expectedDbHash);
           if (await tHtml.exists() &&
+              codeHashOk &&
+              dbHashOk &&
               (!includeData || (await tDb.exists() && tProblems.isEmpty))) {
             await closeDb(a.uuid);
             if (includeData) await replaceDbFile(tDb, a);
@@ -2367,6 +2456,29 @@ class CubbiFileStore {
             a.version = m['version']?.toString() ?? a.version;
             a.manifestId = m['manifestId']?.toString();
             a.format = m['format']?.toString() ?? a.format;
+            // Roll back approvals with the code: an interrupted upgrade
+            // must not leave newly approved permissions/hosts active on
+            // the old version (D8/D34/D90).
+            if (m['approvedPermissions'] is List) {
+              a.approvedPermissions = (m['approvedPermissions'] as List)
+                  .map((x) => x.toString())
+                  .toList();
+            }
+            if (m['deniedPermissions'] is List) {
+              a.deniedPermissions = (m['deniedPermissions'] as List)
+                  .map((x) => x.toString())
+                  .toList();
+            }
+            if (m['approvedHosts'] is List) {
+              a.approvedHosts = (m['approvedHosts'] as List)
+                  .map((x) => x.toString())
+                  .toList();
+            }
+            if (m['deniedHosts'] is List) {
+              a.deniedHosts = (m['deniedHosts'] as List)
+                  .map((x) => x.toString())
+                  .toList();
+            }
           } else {
             // Pre-D99 journals: derive from the snapshot companion.
             a.schemaVersion = snapshotSchema(snap);

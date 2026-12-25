@@ -81,6 +81,19 @@ Changelog: <one line per version, newest last>
 -->
 ''';
 
+/// Python form of the same header keys (leading "# Key: value" lines).
+const String _pythonHeaderTemplate = r'''
+# CubbiFile-Builder: 1
+# Intent: <one line: what this app does, who it is for>
+# App-Id: <reverse-domain id, e.g. com.yourname.todo>
+# App-Version: <semver; bump on every change>
+# Schema-Version: <int; must match the manifest schema.version>
+# MinHost: <same value as the manifest minHost, e.g. 1.0>
+# Permissions: <notifications | none>
+# Network: deny | allowlist: host1, host2
+# Changelog: <one line per version, newest last>
+''';
+
 const String _manifestHtml = r'''
 <script type="application/json" id="cubbifile-manifest">
 {"id":"com.yourname.todo","name":"Todo","version":"1.0","minHost":"1.0",
@@ -290,7 +303,7 @@ threads - they fail at runtime; no curses/TTY; urllib sockets fail -
 use cubbifile.net only; no `js` module in pure-Python apps). Header:
 leading "# Key: value" lines, same keys. Manifest: ONE comment line,
 ALL keys (ints bare, lists as lists):
-# cubbifile-manifest: {"id":"com.yourname.counter","name":"Counter","version":"1.0","minHost":"1.0","runtime":["python"],"permissions":[],"network":{"mode":"deny","allowlist":[]},"schema":{"version":1,"migrations":[{"to":1,"sql":"CREATE TABLE counts (id INTEGER PRIMARY KEY, n INTEGER NOT NULL DEFAULT 0);"}]},"usage":"Increments the saved count and prints count=<n>. No arguments or input needed."}
+# cubbifile-manifest: {"id":"com.yourname.counter","name":"Counter","version":"1.0","minHost":"1.0","runtime":["python"],"permissions":[],"network":{"mode":"deny","allowlist":[]},"schema":{"version":1,"migrations":[{"to":1,"sql":"CREATE TABLE counts (id INTEGER PRIMARY KEY, n INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL DEFAULT (datetime('now')));"}]},"usage":"Increments the saved count and prints count=<n>. No arguments or input needed."}
 API (import cubbifile; SYNCHRONOUS - never await):
 - db.query(sql, params): SELECT -> LIST OF DICTS; writes ->
   {"affected": int} (check it - the dict is truthy even at 0).
@@ -422,7 +435,7 @@ version/minHost dotted-numeric strings; lists for permissions/
 allowlist/migrations; host checks chain NUMBERING only: version =
 highest "to", exactly 1..N from 0). Add "usage" (plain text <=1200 chars: purpose, arguments/input,
 output) for CLI tools - the host page shows it as the help panel:
-# cubbifile-manifest: {"id":"com.yourname.counter","name":"Counter","version":"1.0","minHost":"1.0","runtime":["python"],"permissions":[],"network":{"mode":"deny","allowlist":[]},"schema":{"version":1,"migrations":[{"to":1,"sql":"CREATE TABLE counts (id INTEGER PRIMARY KEY, n INTEGER NOT NULL DEFAULT 0);"}]},"usage":"Increments the saved count and prints count=<n>. No arguments or input needed."}
+# cubbifile-manifest: {"id":"com.yourname.counter","name":"Counter","version":"1.0","minHost":"1.0","runtime":["python"],"permissions":[],"network":{"mode":"deny","allowlist":[]},"schema":{"version":1,"migrations":[{"to":1,"sql":"CREATE TABLE counts (id INTEGER PRIMARY KEY, n INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL DEFAULT (datetime('now')));"}]},"usage":"Increments the saved count and prints count=<n>. No arguments or input needed."}
 ''';
 
 const String _bridgePyRules = r'''
@@ -1065,9 +1078,9 @@ Output ONLY the complete converted file, then your CHECK lines
 /// Manifest template by detected format (full key set, exact types).
 String _manifestTemplateFor(AppFormat format) => switch (format) {
   AppFormat.python =>
-    '# cubbifile-manifest: {"id":"com.yourname.app","name":"App","version":"1.0","minHost":"1.0","runtime":["python"],"permissions":[],"network":{"mode":"deny","allowlist":[]},"schema":{"version":1,"migrations":[{"to":1,"sql":"CREATE TABLE items (id INTEGER PRIMARY KEY, title TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT (datetime(\'now\'));"}]}}\n',
+    '# cubbifile-manifest: {"id":"com.yourname.app","name":"App","version":"1.0","minHost":"1.0","runtime":["python"],"permissions":[],"network":{"mode":"deny","allowlist":[]},"schema":{"version":1,"migrations":[{"to":1,"sql":"CREATE TABLE items (id INTEGER PRIMARY KEY, title TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT (datetime(\'now\')));"}]}}\n',
   AppFormat.hybrid =>
-    '<script type="application/json" id="cubbifile-manifest">\n{"id":"com.yourname.app","name":"App","version":"1.0","minHost":"1.0","runtime":["html","python"],"permissions":[],"network":{"mode":"deny","allowlist":[]},"schema":{"version":1,"migrations":[{"to":1,"sql":"CREATE TABLE items (id INTEGER PRIMARY KEY, title TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT (datetime(\'now\'));"}]}}\n</script>\n',
+    '<script type="application/json" id="cubbifile-manifest">\n{"id":"com.yourname.app","name":"App","version":"1.0","minHost":"1.0","runtime":["html","python"],"permissions":[],"network":{"mode":"deny","allowlist":[]},"schema":{"version":1,"migrations":[{"to":1,"sql":"CREATE TABLE items (id INTEGER PRIMARY KEY, title TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT (datetime(\'now\')));"}]}}\n</script>\n',
   AppFormat.html => _manifestHtml,
 };
 
@@ -1092,8 +1105,11 @@ String buildConverterPrompt({
       ? '(no source was supplied - ask the user to paste the complete '
             'existing file before converting; do not invent one)'
       : trimmed;
+  final header = format == AppFormat.python
+      ? _pythonHeaderTemplate
+      : headerTemplate;
   return '$convertTail\n'
-      'HEADER TEMPLATE (use exactly these keys):\n$headerTemplate\n'
+      'HEADER TEMPLATE (use exactly these keys):\n$header\n'
       'MANIFEST TEMPLATE:\n${_manifestTemplateFor(format)}\n'
       '$tail\n'
       '$selfCheckList\n'

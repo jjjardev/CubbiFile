@@ -21,6 +21,15 @@ bool isPrivateAddress(InternetAddress a) {
     if (b.sublist(0, 15).every((x) => x == 0) && b[15] == 1) {
       return true; // ::1 loopback
     }
+    // Well-known NAT64 prefix 64:ff9b::/96 embeds an IPv4 destination
+    // in the last 4 bytes; a mapped loopback/RFC1918 target is private.
+    if (b[0] == 0x00 &&
+        b[1] == 0x64 &&
+        b[2] == 0xff &&
+        b[3] == 0x9b &&
+        b.sublist(4, 12).every((x) => x == 0)) {
+      return _isPrivateV4(b.sublist(12));
+    }
     if (b[0] == 0xff) return true; // multicast ff00::/8
     if ((b[0] & 0xfe) == 0xfc) return true; // fc00::/7 unique-local
     if (b[0] == 0xfe && (b[1] & 0xc0) == 0x80) return true; // fe80::/10

@@ -82,8 +82,7 @@ String stripSqlComments(String sql) {
 /// Strips comments, then every quoted span ('...', "...", `...`, [...])
 /// so delimiters/keywords inside literals or quoted identifiers cannot
 /// hide statement boundaries.
-String stripSqlLiterals(String sql) =>
-    _stripQuotedSpans(stripSqlComments(sql));
+String stripSqlLiterals(String sql) => _stripQuotedSpans(stripSqlComments(sql));
 
 /// Replaces every quoted span in ONE left-to-right pass, so a quote
 /// inside another quoted span can never open or close a span (the
@@ -229,7 +228,8 @@ List<String> splitSqlStatements(String sql) {
           while (e < s.length && _sqlSpace.contains(s[e])) {
             e++;
           }
-          final nextWord = s.substring(e, (e + 3) > s.length ? s.length : e + 3)
+          final nextWord = s
+              .substring(e, (e + 3) > s.length ? s.length : e + 3)
               .toUpperCase();
           if (e >= s.length || s[e] == ';' || nextWord == 'END') {
             beginDepth--;
@@ -278,7 +278,9 @@ String capReadStatement(String sql) =>
   List<dynamic> params,
 ) => _capRead(sql, params);
 
-const String _sqlSpace = ' \t\n\f\r';
+// SQLite treats vertical tab (0x0B) as whitespace too; omitting it let
+// `"readfile"\v(` bypass call-position deny scanning (D87).
+const String _sqlSpace = ' \t\n\v\f\r';
 
 ({String sql, List<dynamic> params}) _capRead(
   String sql,
@@ -414,9 +416,7 @@ const String _sqlSpace = ' \t\n\f\r';
           }
           final valueish =
               p < s.length &&
-              ('0123456789+-.'.contains(s[p]) ||
-                  s[p] == '?' ||
-                  s[p] == '(');
+              ('0123456789+-.'.contains(s[p]) || s[p] == '?' || s[p] == '(');
           if (valueish) {
             limitStart = i;
             var q = parseValue(j);
@@ -443,8 +443,7 @@ const String _sqlSpace = ' \t\n\f\r';
           while (p < s.length && _sqlSpace.contains(s[p])) {
             p++;
           }
-          if (p < s.length &&
-              ('0123456789+-'.contains(s[p]) || s[p] == '?')) {
+          if (p < s.length && ('0123456789+-'.contains(s[p]) || s[p] == '?')) {
             offsetStart = i;
           }
         }
@@ -462,8 +461,7 @@ const String _sqlSpace = ' \t\n\f\r';
     // LIMIT 1+10000000, LIMIT (SELECT ...), LIMIT 0x10 and LIMIT 5e9
     // cannot be clamped safely, so they fail closed instead of
     // materializing an unbounded result.
-    if (tokStart == null ||
-        s.substring(tokEnd!, clauseEnd).trim().isNotEmpty) {
+    if (tokStart == null || s.substring(tokEnd!, clauseEnd).trim().isNotEmpty) {
       throw FormatException(
         'LIMIT must be a plain integer of at most $kMaxBridgeRows',
       );

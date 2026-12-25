@@ -208,12 +208,12 @@ List<MovePlanEntry> planLibraryMove(
       if (a.uuid == e.uuid) byUuid = a;
       if (e.manifestId != null &&
           e.manifestId!.isNotEmpty &&
-          a.manifestId == e.manifestId) {
+          a.manifestId?.toLowerCase() == e.manifestId!.toLowerCase()) {
         byManifest = a;
       }
     }
     if (byUuid != null &&
-        byUuid.manifestId == e.manifestId &&
+        byUuid.manifestId?.toLowerCase() == e.manifestId?.toLowerCase() &&
         byUuid.schemaVersion == e.schemaVersion) {
       plan.add(
         MovePlanEntry(
@@ -358,36 +358,45 @@ Future<int> createLibraryBundle(
     try {
       var offset = 0;
       for (final a in selected) {
-        final snap = await store.takeSnapshot(a, 'move');
-        snapshots.add(snap);
-        final companion = File(snap.path.replaceAll(RegExp(r'\.db$'), '.html'));
-        final codeOffset = offset;
-        final (codeLen, codeHash) = await _copyAndHash(companion, payload);
-        offset += codeLen;
-        final dbOffset = offset;
-        final (dbLen, dbHash) = await _copyAndHash(snap, payload);
-        offset += dbLen;
-        entries.add(
-          LibraryBundleEntry(
-            uuid: a.uuid,
-            manifestId: a.manifestId,
-            name: a.name,
-            version: a.version,
-            schemaVersion: a.schemaVersion,
-            format: a.format,
-            source: a.source,
-            tags: List<String>.of(a.tags),
-            pinned: a.pinned,
-            codeOffset: codeOffset,
-            codeLen: codeLen,
-            codeSha256: codeHash,
-            dbOffset: dbOffset,
-            dbLen: dbLen,
-            dbSha256: dbHash,
-            approvedPermissions: List<String>.of(a.approvedPermissions),
-            approvedHosts: List<String>.of(a.approvedHosts),
-          ),
-        );
+        // Quiesce per app so the move snapshot cannot race live bridge
+        // writes on a second connection (D60).
+        await store.quiesceApp(a.uuid);
+        try {
+          final snap = await store.takeSnapshot(a, 'move');
+          snapshots.add(snap);
+          final companion = File(
+            snap.path.replaceAll(RegExp(r'\.db$'), '.html'),
+          );
+          final codeOffset = offset;
+          final (codeLen, codeHash) = await _copyAndHash(companion, payload);
+          offset += codeLen;
+          final dbOffset = offset;
+          final (dbLen, dbHash) = await _copyAndHash(snap, payload);
+          offset += dbLen;
+          entries.add(
+            LibraryBundleEntry(
+              uuid: a.uuid,
+              manifestId: a.manifestId,
+              name: a.name,
+              version: a.version,
+              schemaVersion: a.schemaVersion,
+              format: a.format,
+              source: a.source,
+              tags: List<String>.of(a.tags),
+              pinned: a.pinned,
+              codeOffset: codeOffset,
+              codeLen: codeLen,
+              codeSha256: codeHash,
+              dbOffset: dbOffset,
+              dbLen: dbLen,
+              dbSha256: dbHash,
+              approvedPermissions: List<String>.of(a.approvedPermissions),
+              approvedHosts: List<String>.of(a.approvedHosts),
+            ),
+          );
+        } finally {
+          store.unquiesceApp(a.uuid);
+        }
       }
     } finally {
       await payload.close();
@@ -797,16 +806,16 @@ Future<(int, List<String>)> applyLibraryMove(
             } catch (_) {}
             rethrow;
           }
+          try {
+            await store.recordCurrentState(
+              target,
+              reason: HistoryReason.import,
+              label: 'Replaced by a move from another phone',
+            );
+          } catch (_) {}
         } finally {
           store.unquiesceApp(target.uuid);
         }
-        try {
-          await store.recordCurrentState(
-            target,
-            reason: HistoryReason.import,
-            label: 'Replaced by a move from another phone',
-          );
-        } catch (_) {}
       } else {
         final uuid = item.action == MoveAction.installNew ? e.uuid : newUuid();
         // Defense in depth: never let bundle metadata choose a path

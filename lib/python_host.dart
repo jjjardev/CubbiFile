@@ -25,12 +25,20 @@ String _esc(String s) => s
 /// Hybrid runtime script injected into the served HTML shell (D24/D63).
 /// Defines cubbifile.py.call (JS -> Python worker) and cubbifile.js.register
 /// (Python -> JS), lazy-starting the shared Pyodide worker on first call.
-String hybridRuntimeScript(List<String> pythonBlocks) {
+String hybridRuntimeScript(
+  List<String> pythonBlocks, {
+  required String relayToken,
+}) {
   final encoded = _jsonList(pythonBlocks);
+  final tokenJs = jsonEncode(relayToken);
   return '''
 <script>
 (function(){
   var blocks = $encoded;
+  var relaySession = $tokenJs;
+  function relay(method, args){
+    return cubbifile._rawCall(method, Object.assign({}, args||{}, {session: relaySession}));
+  }
   try{ cubbifile._rawCall('log',{level:'info',message:'hybrid runtime script loaded'}); }catch(e){}
   var worker=null, pending=new Map(), seq=0, ready=null;
   var handlers={};
@@ -69,7 +77,7 @@ String hybridRuntimeScript(List<String> pythonBlocks) {
           p = fn ? Promise.resolve().then(function(){ return fn.apply(null, args.args||[]); })
                  : Promise.reject(new Error('no JS handler: '+args.name));
         } else {
-          p = cubbifile._rawCall('py.'+method,args);
+          p = relay('py.'+method,args);
         }
         p.then(function(res){ netPending.delete(d.id); lastProgress=Date.now(); worker.postMessage({t:'bridge.res',id:d.id,ok:true,result:res}); })
          .catch(function(err){ netPending.delete(d.id); lastProgress=Date.now(); worker.postMessage({t:'bridge.res',id:d.id,ok:false,error:String(err&&err.message||err)}); });
@@ -459,7 +467,11 @@ self.onmessage = async function (e) {
 };
 ''';
 
-String pythonHostPage(String appName, {String usage = ''}) {
+String pythonHostPage(
+  String appName, {
+  String usage = '',
+  String relayToken = '',
+}) {
   final title = _esc(appName);
   // Manifest usage, JSON-escaped for JS; '<' is
   // escaped so a manifest cannot break out of the script element.
@@ -512,6 +524,10 @@ summary{cursor:pointer;font-weight:600;min-height:48px;display:flex;align-items:
      runBtn=document.getElementById('run'), saveBtn=document.getElementById('save'),
      copyBtn=document.getElementById('copyout');
  var MANIFEST_USAGE = $usageJson;
+ var relaySession = ${jsonEncode(relayToken)};
+ function relay(method, args){
+   return cubbifile._rawCall(method, Object.assign({}, args||{}, {session: relaySession}));
+ }
  var outBuffer='';
  (function initUsage(){
    var usageEl=document.getElementById('usage');
@@ -579,7 +595,7 @@ summary{cursor:pointer;font-weight:600;min-height:48px;display:flex;align-items:
     warming=true;
     worker.postMessage({t:'init',preload:true,session:activeSession,code:'',argv:[],stdin:''});
   }
-  cubbifile._rawCall('py.getSource',{}).then(function(r){
+  relay('py.getSource',{}).then(function(r){
    code=r.code; runBtn.disabled=false;
    status.textContent='Ready. Python is loading in the background - the first run will start right away.';
    log('info','python tool loaded');
@@ -712,7 +728,7 @@ summary{cursor:pointer;font-weight:600;min-height:48px;display:flex;align-items:
        var isBlockingUi = d.method==='ui.text_input'||d.method==='ui.button'||d.method==='ui.slider'||d.method==='ui.confirm';
        if(isBlockingUi) uiPending++;
        var doneUi=function(){ if(isBlockingUi) uiPending--; };
-       (handled || cubbifile._rawCall('py.'+d.method,d.args)).then(function(res){
+       (handled || relay('py.'+d.method,d.args)).then(function(res){
          netPending.delete(d.id); doneUi();
          worker.postMessage({t:'bridge.res',id:d.id,ok:true,result:res});
        }).catch(function(err){
@@ -750,7 +766,7 @@ summary{cursor:pointer;font-weight:600;min-height:48px;display:flex;align-items:
  };
  copyBtn.onclick=function(){
    if(!outBuffer) return;
-   cubbifile._rawCall('py.copyText',{text:outBuffer}).then(function(r){
+   relay('py.copyText',{text:outBuffer}).then(function(r){
      status.textContent=(r && r.ok)?'Output copied to clipboard.':'Copy failed - use Save output as file.';
    }).catch(function(e){ status.textContent='Copy failed - use Save output as file.'; });
  };

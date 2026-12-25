@@ -173,19 +173,21 @@ class _HistoryScreenState extends State<HistoryScreen> {
           '$disclosure';
       confirmLabel = 'Restore code only';
     }
-    final confirmed = await showDialog<bool>(
+    // Distinct string results: Back/scrim dismissal returns null and
+    // must never be mistaken for the "restore code + data" choice.
+    final choice = await showDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text(title),
         content: SingleChildScrollView(child: Text(body)),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
+            onPressed: () => Navigator.pop(ctx, 'cancel'),
             child: const Text('Cancel'),
           ),
           if (schemaMismatch)
             OutlinedButton(
-              onPressed: () => Navigator.pop(ctx, null),
+              onPressed: () => Navigator.pop(ctx, 'both'),
               child: const Text('Restore code + saved data instead'),
             ),
           FilledButton(
@@ -195,16 +197,16 @@ class _HistoryScreenState extends State<HistoryScreen> {
                     foregroundColor: Theme.of(ctx).colorScheme.onError,
                   )
                 : null,
-            onPressed: () => Navigator.pop(ctx, true),
+            onPressed: () => Navigator.pop(ctx, 'code'),
             child: Text(confirmLabel),
           ),
         ],
       ),
     );
-    if (confirmed == null && schemaMismatch) {
+    if (choice == 'both' && schemaMismatch) {
       return _restore(node, includeData: true);
     }
-    if (confirmed != true || !mounted) return;
+    if (choice != 'code' || !mounted) return;
     setState(() => _busy = true);
     final stage = ValueNotifier<String>('Saving the current version...');
     BuildContext? busyCtx;

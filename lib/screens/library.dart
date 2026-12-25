@@ -71,6 +71,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
   }
 
   bool _onboardingVisible = false;
+  Completer<void>? _onboardingExit;
 
   /// First-launch welcome guide: pushed over the always-
   /// mounted library. Intake wins: a cold-start payload already in
@@ -85,19 +86,26 @@ class _LibraryScreenState extends State<LibraryScreen> {
   Future<void> _openOnboarding({required bool replay}) async {
     if (!mounted || _onboardingVisible) return;
     _onboardingVisible = true;
-    await Navigator.push(
-      context,
-      MaterialPageRoute(
-        builder: (_) => OnboardingScreen(
-          replay: replay,
-          onFinish: () {
-            if (!replay) unawaited(store.setOnboardingDone(true));
-          },
+    final exit = Completer<void>();
+    _onboardingExit = exit;
+    try {
+      await Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => OnboardingScreen(
+            replay: replay,
+            onFinish: () {
+              if (!replay) unawaited(store.setOnboardingDone(true));
+            },
+          ),
         ),
-      ),
-    );
-    _onboardingVisible = false;
-    _drainIntake(); // resume anything queued while the guide was open
+      );
+    } finally {
+      _onboardingVisible = false;
+      _onboardingExit = null;
+      if (!exit.isCompleted) exit.complete();
+      _drainIntake(); // resume anything queued while the guide was open
+    }
   }
 
   @override
@@ -122,6 +130,11 @@ class _LibraryScreenState extends State<LibraryScreen> {
         break;
       }
     }
+    // Wait for the first-run welcome guide before pushing a Runner:
+    // otherwise backing out of the guide exits the app with
+    // onboardingDone still unset (DC-2).
+    final onboardingExit = _onboardingExit;
+    if (onboardingExit != null) await onboardingExit.future;
     if (!mounted) return;
     if (found == null) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -538,18 +551,18 @@ class _LibraryScreenState extends State<LibraryScreen> {
 
   Future<void> _importText(String rawText, String source) async {
     if (_busy) return;
-    // App files exported from the old Monofile build carry its legacy
-    // markers/namespace; normalize them before the normal intake checks
-    // so the app (and any embedded data block) imports as CubbiFile.
-    rawText = normalizeLegacyMonofileImport(rawText);
     // Encrypted backup sniff BEFORE the busy dialog: unlock
     // first, then fall through with the plaintext export text so the
-    // existing decode/confirm flow applies unchanged.
+    // existing decode/confirm flow applies unchanged. Legacy Monofile
+    // normalization runs only on app/export text, never on a .bak
+    // envelope (whose GCM AAD binds the exact header bytes, D101/D115).
     var effectiveText = rawText;
     if (isEncryptedBackupText(rawText)) {
       final unlocked = await _unlockBackupText(rawText);
       if (unlocked == null || !mounted) return;
-      effectiveText = unlocked;
+      effectiveText = normalizeLegacyMonofileImport(unlocked);
+    } else {
+      effectiveText = normalizeLegacyMonofileImport(rawText);
     }
     setState(() => _busy = true);
     showDialog<void>(
@@ -934,7 +947,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
             if (perms.isNotEmpty || hosts.isNotEmpty)
               TextButton(
                 onPressed: () => Navigator.pop(ctx, 'deny'),
-                child: const Text('Run without permissions'),
+                child: const Text('Install without permissions'),
               ),
             FilledButton(
               onPressed: () => Navigator.pop(ctx, 'approve'),
@@ -972,7 +985,8 @@ class _LibraryScreenState extends State<LibraryScreen> {
         );
       }
     } catch (e) {
-      if (mounted && Navigator.canPop(context)) Navigator.pop(context);
+      // The busy dialog was already popped before confirmation; never
+      // pop an unrelated route (Settings/Builder) that may be above us.
       if (mounted) {
         await _errorDialog(
           isOutOfSpaceError(e) ? 'Not enough free space' : 'Install failed',
@@ -1078,18 +1092,13 @@ class _LibraryScreenState extends State<LibraryScreen> {
     // before any snapshot is taken. Deltas vs currently approved
     // permissions/hosts and the embedded-data caveat are shown here.
     final summary = migrationSummary(plan);
+    // Previously denied capabilities still declared by the new version
+    // are re-asked (§4/D8), matching planCodeUpgrade.
     final newPerms = (manifest?.declaredPermissions ?? const <String>[])
-        .where(
-          (p) =>
-              !meta.approvedPermissions.contains(p) &&
-              !meta.deniedPermissions.contains(p),
-        )
+        .where((p) => !meta.approvedPermissions.contains(p))
         .toList();
     final newHosts = (manifest?.declaredHosts ?? const <String>[])
-        .where(
-          (h) =>
-              !meta.approvedHosts.contains(h) && !meta.deniedHosts.contains(h),
-        )
+        .where((h) => !meta.approvedHosts.contains(h))
         .toList();
     // Approvals for capabilities the new file no longer
     // declares are pruned at apply time (and disclosed here).
@@ -1295,7 +1304,9 @@ class _LibraryScreenState extends State<LibraryScreen> {
     // expander (stack text never leads the dialog).
     final split = body.indexOf('\n\nDetails: ');
     final lead = split >= 0 ? body.substring(0, split) : body;
-    final details = split >= 0 ? body.substring(split + 12) : null;
+    // '\n\nDetails: ' is 11 characters; +12 dropped the first character
+    // of every collapsed details payload.
+    final details = split >= 0 ? body.substring(split + 11) : null;
     await showDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -1443,7 +1454,13 @@ class _LibraryScreenState extends State<LibraryScreen> {
           'This app\'s saved data is too large to export in one file (over the 32 MB limit another CubbiFile can open). Export code only, or free space inside the app first.',
         );
       }
-      final snap = await store.takeSnapshot(meta, 'export');
+      await store.quiesceApp(meta.uuid);
+      final File snap;
+      try {
+        snap = await store.takeSnapshot(meta, 'export');
+      } finally {
+        store.unquiesceApp(meta.uuid);
+      }
       final bytes = await snap.readAsBytes();
       out = await encodeExportIsolated(
         code: stripExportBlock(code),
@@ -2245,7 +2262,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'This creates a separate copy called "${a.name}" with the same code and a copy of its saved data as of now. The two apps will not share changes afterwards.',
+                        'This creates a separate copy called "${copyNameFor(a, store.apps)}" with the same code and a copy of its saved data as of now. The two apps will not share changes afterwards.',
                       ),
                       const SizedBox(height: AppSpacing.md),
                       ValueListenableBuilder<TextEditingValue>(
@@ -3021,7 +3038,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                                   ),
                                   const SizedBox(height: AppSpacing.sm),
                                   const Text(
-                                    'Example apps you can download (needs internet once; the apps then work offline) live in the CubbiFile Apps collection at github.com/jjjardev/cubbifile-apps. Isekai Indexer (an offline anime catalogue) is there too. Tap Browse example apps above to install one right here in CubbiFile, or download a file from the collection and open/share it in.',
+                                    'Example apps you can download (needs internet once; the apps then work offline) live in the CubbiFile Apps collection at github.com/jjjardev/cubbifile-apps. Isekai Indexer (an offline anime catalogue) is there too. Tap Browse example apps below to install one right here in CubbiFile, or download a file from the collection and open/share it in.',
                                     textAlign: TextAlign.center,
                                   ),
                                   const SizedBox(height: AppSpacing.md),

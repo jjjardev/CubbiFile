@@ -74,12 +74,13 @@ Uint8List _aad({
   required int iterations,
   required String saltB64,
   required String nonceB64,
+  required int tagBytes,
   required String appName,
   required String createdAtIso,
 }) => Uint8List.fromList(
   utf8.encode(
     '$kBakMagic|$version|PBKDF2-HMAC-SHA256|$iterations|$saltB64|$nonceB64'
-    '|$appName|$createdAtIso',
+    '|$tagBytes|$appName|$createdAtIso',
   ),
 );
 
@@ -149,6 +150,7 @@ Uint8List backupToBytes({
         iterations: iterations,
         saltB64: saltB64,
         nonceB64: nonceB64,
+        tagBytes: 16,
         appName: appName,
         createdAtIso: createdAtIso,
       ),
@@ -225,6 +227,11 @@ BakEnvelope parseBakEnvelope(String text) {
   if (salt.length != kBakSaltBytes || nonce.length != kBakNonceBytes) {
     throw const FormatException('backup salt/nonce have wrong length');
   }
+  // AAD authenticates tagBytes too: tampering with the header must
+  // fail closed even when the password is correct (D101).
+  if (cipherM['tagBytes'] != 16) {
+    throw const BakAuthException();
+  }
   return BakEnvelope(
     appName: m['appName']?.toString() ?? 'CubbiFile app',
     createdAt:
@@ -256,6 +263,7 @@ String restoreFromBytes(Uint8List envelopeBytes, {required String password}) {
         iterations: env.iterations,
         saltB64: base64Encode(env.salt),
         nonceB64: base64Encode(env.nonce),
+        tagBytes: 16,
         appName: env.appName,
         createdAtIso: env.createdAt.toUtc().toIso8601String(),
       ),

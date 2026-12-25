@@ -8,13 +8,14 @@ AppFormat detectFormat(String content) {
       lower.contains('type="text/python"') ||
       lower.contains("type='text/python'") ||
       lower.contains('type="text/py"');
-  final hasHtml =
-      lower.contains('<!doctype html') ||
-      lower.contains('<html') ||
-      lower.contains('<head') ||
-      lower.contains('<body') ||
-      lower.contains('<script') ||
-      lower.contains('<div');
+  // Structural HTML markers must begin a line: a Python file printing
+  // '<div>hello</div>' or containing JS snippets in strings is Python,
+  // not HTML (D3 content detection, D24 hybrid requires script blocks).
+  final hasHtml = RegExp(
+    r'^\s*(?:<!doctype\s+html|<html\b|<head\b|<body\b|<script\b|<div\b)',
+    caseSensitive: false,
+    multiLine: true,
+  ).hasMatch(content);
   if (hasHtml && hasPythonBlock) return AppFormat.hybrid;
   if (hasHtml) return AppFormat.html;
   return AppFormat.python;

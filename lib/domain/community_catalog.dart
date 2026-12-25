@@ -40,23 +40,27 @@ String communityRawUrl(String slug, String file) =>
 /// server-supplied URLs are never trusted without this check).
 bool isStoreUri(Uri u) {
   if (u.scheme != 'https' || u.port != 443) return false;
+  if (u.userInfo.isNotEmpty || u.fragment.isNotEmpty) return false;
   if (u.host == 'api.github.com') {
     const base = '/repos/jjjardev/cubbifile-apps/contents/apps';
     final ref = u.queryParameters['ref'];
     return (ref == null || ref == kCommunityCatalogRef) &&
+        u.queryParameters.length <= 1 &&
         (u.path == base || u.path.startsWith('$base/'));
   }
   if (u.host == 'raw.githubusercontent.com') {
-    // Path shape: /<owner>/<repo>/<ref>/apps/<slug>/<file>. The ref
-    // is one segment (branch name or commit SHA), never a redirect.
-    final parts = u.path.split('/').where((s) => s.isNotEmpty).toList();
+    // Path shape (exact 6 segments): /<owner>/<repo>/<ref>/apps/<slug>/<file>.
     // The ref must be the reviewed pin: a same-host redirect to a
-    // mutable branch would defeat the catalog pin.
-    return parts.length >= 5 &&
+    // mutable branch or extra path/query/fragment would defeat it.
+    final parts = u.path.split('/').where((s) => s.isNotEmpty).toList();
+    return u.hasQuery == false &&
+        parts.length == 6 &&
         parts[0] == 'jjjardev' &&
         parts[1] == 'cubbifile-apps' &&
         parts[2] == kCommunityCatalogRef &&
-        parts[3] == 'apps';
+        parts[3] == 'apps' &&
+        isValidCommunitySlug(parts[4]) &&
+        !parts[5].contains('/');
   }
   return false;
 }

@@ -30,10 +30,17 @@ class CommunityFetchException implements Exception {
 }
 
 class CommunityFetcher {
-  CommunityFetcher({HttpClient Function()? clientFactory})
-    : _clientFactory = clientFactory ?? pinnedHttpClient;
+  CommunityFetcher({
+    HttpClient Function()? clientFactory,
+    bool Function(Uri)? uriGate,
+    Uri Function(Uri)? urlMapper,
+  }) : _clientFactory = clientFactory ?? pinnedHttpClient,
+       _uriGate = uriGate ?? isStoreUri,
+       _mapUrl = urlMapper ?? ((u) => u);
 
   final HttpClient Function() _clientFactory;
+  final bool Function(Uri) _uriGate;
+  final Uri Function(Uri) _mapUrl;
 
   Future<List<CommunityApp>> fetchApps() async {
     final text = await _getText(
@@ -101,7 +108,8 @@ class CommunityFetcher {
     required int maxBytes,
     required Duration deadline,
   }) async {
-    if (!isStoreUri(url)) {
+    url = _mapUrl(url);
+    if (!_uriGate(url)) {
       throw const CommunityFetchException(CommunityFetchKind.badRedirect);
     }
     final client = _clientFactory();
@@ -129,9 +137,9 @@ class CommunityFetcher {
           if (loc == null || hop == 3) {
             throw const CommunityFetchException(CommunityFetchKind.badRedirect);
           }
-          final next = current.resolve(loc);
+          final next = _mapUrl(current.resolve(loc));
           // Same-host only, fixed allowset, https:443.
-          if (!isStoreUri(next) || next.host != current.host) {
+          if (!_uriGate(next) || next.host != current.host) {
             throw const CommunityFetchException(CommunityFetchKind.badRedirect);
           }
           current = next;

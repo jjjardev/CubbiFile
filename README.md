@@ -214,6 +214,25 @@ measured advantage over the copy-paste flow is claimed yet.
   v1.0.0 GitHub sideload release (D116).
 - Performance metering for this swarm round: not metered (token/time
   spend of the audit itself is likewise unrecorded).
+- Coherence/bug-free refactor (2026-12-26): four parallel read-only
+  audits filed 49 findings; verified fixes cover SQL lexer `\v` bypass,
+  relay-session host validation for `py.*`, Python transaction quiesce,
+  DNS-pinned WebView loads, redirect credential stripping, console URL
+  redaction, BYOK stalled-body timeout, Improve row-content verification,
+  Convert prompt SQL/header consistency, journal approval/hash restore,
+  denied-capability re-ask, snapshot prune-on-failure order, backup
+  `tagBytes` AAD, and UI dialog/navigation coherence. Verification:
+  `flutter analyze` 0 issues, `flutter test` 187/187 passed,
+  `flutter build apk --debug` succeeded. No Android device was attached
+  (`adb devices` empty), so no `uitap.py` receipts were captured this
+  round.
+- Deferred from the refactor (no scope growth without an Oracle
+  amendment): host-rendered `cubbifile.ui.*` dialogs (D94/D96
+  equivalence pending acceptance), Pyodide `js`-module reachability
+  (D86/D96 residual S8-13), advisory community git-blob SHA when the
+  listing omits `sha`, automatic `maxTokens` raise on >48k prompts
+  (D111), unused prompt constants and `buildAgentImproveCandidate`
+  helper, and design-token literal drift (D93).
 
 ## License
 
