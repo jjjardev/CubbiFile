@@ -7,7 +7,7 @@ import 'sql_guard.dart';
 
 /// Host version for the minHost gate (D62) and user-facing banner.
 /// Bump together with pubspec.yaml on every release.
-const String kHostVersion = '1.0.0';
+const String kHostVersion = '1.0.1';
 
 /// Plain-language label for a stored format string.
 /// Unknown values say so instead of silently claiming HTML.

@@ -160,7 +160,11 @@ and twelve real apps (including Hinigaran Daily Weather, smoltome, Focus
 Board and Isekai Index) were transferred from the previous Monofile build
 and launched with their saved data. The pre-rebrand acceptance record is in
 `archive/VERIFICATION.md`. This repository starts the CubbiFile 1.0.0 line;
-tagged release v1.0.0 is on GitHub (signed sideload APK, arm64 APK, and AAB),
+tagged releases v1.0.0 and v1.0.1 are on GitHub (signed sideload APK,
+arm64 APK, and AAB for each); v1.0.1 is a post-release hardening patch
+verified by static analysis, 190 automated tests and signed release
+artifacts, without a new device pass (Oracle release request,
+2026-12-26),
 and the published signed arm64 release APK has been installed and launch
 smoke-tested on the TECNO KL6 (functional flows were tested on the debug
 build before the release-key switch). Example apps live in the separate CubbiFile Apps collection
