@@ -61,6 +61,29 @@ void main() {
     );
   });
 
+  test(
+    'fetchApps rejects malformed JSON and error objects as badJson',
+    () async {
+      server!.listen((req) async {
+        req.response
+          ..statusCode = 200
+          ..headers.contentType = ContentType.json
+          ..write('nope')
+          ..close();
+      });
+      await expectLater(
+        fetcher().fetchApps(),
+        throwsA(
+          isA<CommunityFetchException>().having(
+            (e) => e.kind,
+            'kind',
+            CommunityFetchKind.badJson,
+          ),
+        ),
+      );
+    },
+  );
+
   test('cross-host redirect is refused', () async {
     server!.listen((req) async {
       req.response

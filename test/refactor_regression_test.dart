@@ -3,12 +3,15 @@
 // template syntax/header, Python relay session, backup header AAD.
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:cubbifile/encrypted_backup.dart';
 import 'package:cubbifile/models.dart';
 import 'package:cubbifile/prompt_kit.dart';
 import 'package:cubbifile/python_host.dart';
+import 'package:cubbifile/screens/runner.dart';
 import 'package:cubbifile/storage.dart';
+import 'package:encrypt/encrypt.dart' as enc;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
@@ -122,10 +125,15 @@ void main() {
 
   group('Convert prompt and Python relay (D84/D55)', () {
     test('Convert manifest templates have balanced SQL and format headers', () {
+      final sources = {
+        AppFormat.html: '<html></html>',
+        AppFormat.python: 'print(1)',
+        AppFormat.hybrid:
+            '<html><script type="text/python">print(1)</script></html>',
+      };
       for (final fmt in [AppFormat.html, AppFormat.python, AppFormat.hybrid]) {
-        final prompt = buildConverterPrompt(
-          sourceCode: fmt == AppFormat.python ? 'print(1)' : '<html></html>',
-        );
+        expect(detectFormat(sources[fmt]!), fmt);
+        final prompt = buildConverterPrompt(sourceCode: sources[fmt]!);
         final sqlLine = RegExp(
           r'"sql":"(CREATE TABLE items [^"]+)"',
         ).firstMatch(prompt)?.group(1);
@@ -155,8 +163,38 @@ void main() {
         expect(hybrid, contains('relaySession'));
         expect(hybrid, contains("relay('py.'+method,args)"));
         expect(hybrid, isNot(contains("_rawCall('py.")));
+        // UserScript.source takes raw JS, never `<script>` markup.
+        final rawJs = hybridRuntimeScript(
+          ['print(1)'],
+          relayToken: 'relay-xyz',
+          wrapInScriptTag: false,
+        );
+        expect(rawJs.startsWith('<script>'), isFalse);
+        expect(rawJs.trim().endsWith('</script>'), isFalse);
+        expect(rawJs, contains('window.cubbifile.py'));
       },
     );
+
+    test('console log redacts query tokens on http and wss URLs', () {
+      expect(
+        sanitizeConsoleLine(
+          "WebSocket connection to 'wss://api.example.com/live?token=SECRET123' failed",
+        ),
+        isNot(contains('SECRET123')),
+      );
+      expect(
+        sanitizeConsoleLine(
+          'Failed to load resource: https://api.example.com/x?token=SECRET456',
+        ),
+        contains('https://api.example.com/x'),
+      );
+      expect(
+        sanitizeConsoleLine(
+          "WebSocket connection to 'wss://api.example.com/live?token=SECRET123' failed",
+        ),
+        contains('wss://api.example.com/live'),
+      );
+    });
   });
 
   group('backup header AAD (D101)', () {
@@ -177,6 +215,48 @@ void main() {
       );
       // Untampered envelope with the same app name still round-trips.
       expect(restoreFromBytes(bytes, password: 'correct-horse'), plain);
+    });
+
+    test('v1.0.0 envelopes without tagBytes in AAD still restore', () {
+      const plain = '<html>released 1.0.0 backup</html>';
+      const password = 'correct-horse';
+      const appName = 'Legacy App';
+      final createdAt = DateTime.utc(2026, 12, 19, 12);
+      final createdAtIso = createdAt.toUtc().toIso8601String();
+      final salt = Uint8List.fromList(List<int>.generate(16, (i) => i + 1));
+      final nonce = Uint8List.fromList(List<int>.generate(12, (i) => i + 7));
+      const iterations = 1000;
+      final saltB64 = base64Encode(salt);
+      final nonceB64 = base64Encode(nonce);
+      final key = pbkdf2Sha256(utf8.encode(password), salt, iterations);
+      final legacyAad = utf8.encode(
+        '$kBakMagic|$kBakVersion|PBKDF2-HMAC-SHA256|$iterations|'
+        '$saltB64|$nonceB64|$appName|$createdAtIso',
+      );
+      final encrypted =
+          enc.Encrypter(
+            enc.AES(enc.Key(key), mode: enc.AESMode.gcm),
+          ).encryptBytes(
+            utf8.encode(plain),
+            iv: enc.IV(nonce),
+            associatedData: legacyAad,
+          );
+      final legacyEnvelope = utf8.encode(
+        jsonEncode({
+          'magic': kBakMagic,
+          'version': kBakVersion,
+          'appName': appName,
+          'createdAt': createdAtIso,
+          'kdf': {
+            'algo': 'PBKDF2-HMAC-SHA256',
+            'salt': saltB64,
+            'iterations': iterations,
+          },
+          'cipher': {'algo': 'AES-256-GCM', 'nonce': nonceB64, 'tagBytes': 16},
+          'ciphertext': base64Encode(encrypted.bytes),
+        }),
+      );
+      expect(restoreFromBytes(legacyEnvelope, password: password), plain);
     });
   });
 }

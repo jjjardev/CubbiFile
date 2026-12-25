@@ -77,10 +77,11 @@ Uint8List _aad({
   required int tagBytes,
   required String appName,
   required String createdAtIso,
+  bool includeTagBytes = true,
 }) => Uint8List.fromList(
   utf8.encode(
     '$kBakMagic|$version|PBKDF2-HMAC-SHA256|$iterations|$saltB64|$nonceB64'
-    '|$tagBytes|$appName|$createdAtIso',
+    '${includeTagBytes ? '|$tagBytes' : ''}|$appName|$createdAtIso',
   ),
 );
 
@@ -252,24 +253,37 @@ String restoreFromBytes(Uint8List envelopeBytes, {required String password}) {
   }
   final env = parseBakEnvelope(utf8.decode(envelopeBytes));
   final key = _pbkdf2Sha256(utf8.encode(password), env.salt, env.iterations);
-  final List<int> plain;
+  List<int>? plain;
   try {
     final encrypter = Encrypter(AES(Key(key), mode: AESMode.gcm));
-    plain = encrypter.decryptBytes(
-      Encrypted(env.ciphertext),
-      iv: IV(env.nonce),
-      associatedData: _aad(
-        version: kBakVersion,
-        iterations: env.iterations,
-        saltB64: base64Encode(env.salt),
-        nonceB64: base64Encode(env.nonce),
-        tagBytes: 16,
-        appName: env.appName,
-        createdAtIso: env.createdAt.toUtc().toIso8601String(),
-      ),
-    );
-  } catch (_) {
-    throw const BakAuthException();
+    final saltB64 = base64Encode(env.salt);
+    final nonceB64 = base64Encode(env.nonce);
+    final createdAtIso = env.createdAt.toUtc().toIso8601String();
+    // New envelopes bind tagBytes in AAD; v1.0.0 releases authenticated
+    // without it. GCM rejects the wrong AAD, so trying both is safe and
+    // keeps released .cubbifile.bak files recoverable (D101).
+    for (final includeTagBytes in [true, false]) {
+      try {
+        plain = encrypter.decryptBytes(
+          Encrypted(env.ciphertext),
+          iv: IV(env.nonce),
+          associatedData: _aad(
+            version: kBakVersion,
+            iterations: env.iterations,
+            saltB64: saltB64,
+            nonceB64: nonceB64,
+            tagBytes: 16,
+            appName: env.appName,
+            createdAtIso: createdAtIso,
+            includeTagBytes: includeTagBytes,
+          ),
+        );
+        break;
+      } catch (_) {
+        // Try the other AAD form.
+      }
+    }
+    if (plain == null) throw const BakAuthException();
   } finally {
     key.fillRange(0, key.length, 0);
   }

@@ -30,6 +30,20 @@ import '../storage.dart';
 /// SHA-256 of the 9.6MB wasm was ~0.5s on the UI isolate).
 String _sha256Hex(Uint8List bytes) => sha256.convert(bytes).toString();
 
+/// Flatten app-supplied newlines, strip query strings from any http(s)
+/// or ws(s) URL in the line (WebView console messages include failed
+/// resource URLs), and cap retained length (D67/D85/D87).
+String sanitizeConsoleLine(String raw) {
+  var s = raw.replaceAll(RegExp(r'[\r\n]+'), ' ');
+  s = s.replaceAllMapped(RegExp(r'\b(?:https?|wss?)://[^\s\x22\x27`<>]+'), (m) {
+    final u = Uri.tryParse(m.group(0)!);
+    if (u == null || u.host.isEmpty) return '(unparseable url)';
+    return '${u.scheme}://${u.host}${u.path}';
+  });
+  if (s.length > 16384) s = '${s.substring(0, 16384)}...';
+  return s;
+}
+
 /// Sandboxed per-app runner (D30/D53/D57): unique per-app origin served by
 /// interception, strict CSP, per-instance bridge token, statement
 /// allowlist, watchdog. Phase-2 formats show an unavailable pane.
@@ -59,7 +73,6 @@ class _RunnerScreenState extends State<RunnerScreen>
   // log flush.
   final ValueNotifier<int> _unreadErrors = ValueNotifier<int>(0);
   bool _consoleTruncated = false;
-  static final RegExp _newlineRe = RegExp(r'[\r\n]+');
   bool _consoleOpen = false;
   // Bumped on every log line so an open console sheet rebuilds live
   // (The sheet route does not share the runner's setState.)
@@ -462,18 +475,6 @@ class _RunnerScreenState extends State<RunnerScreen>
     return '${u.scheme}://${u.host}${u.path}';
   }
 
-  static final RegExp _urlInLineRe = RegExp(r'\bhttps?://[^\s\x22\x27`<>]+');
-
-  /// Flatten app-supplied newlines, strip query strings from any URL in
-  /// the line (WebView console messages include failed-resource URLs),
-  /// and cap retained length (D67/D87).
-  static String _sanitizeLogLine(String raw) {
-    var s = raw.replaceAll(_newlineRe, ' ');
-    s = s.replaceAllMapped(_urlInLineRe, (m) => _urlForLog(m.group(0)!));
-    if (s.length > 16384) s = '${s.substring(0, 16384)}...';
-    return s;
-  }
-
   int _pendingLogErrors = 0;
   DateTime _lastLogFlush = DateTime.fromMillisecondsSinceEpoch(0);
   bool _logFlushScheduled = false;
@@ -483,7 +484,7 @@ class _RunnerScreenState extends State<RunnerScreen>
   /// whole scaffold per line.
   void _log(String line) {
     // App-supplied lines must not forge host entries or leak URL queries.
-    line = _sanitizeLogLine(line);
+    line = sanitizeConsoleLine(line);
     final stamp = DateTime.now();
     final hh = stamp.hour.toString().padLeft(2, '0');
     final mm = stamp.minute.toString().padLeft(2, '0');

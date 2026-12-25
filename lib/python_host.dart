@@ -28,11 +28,14 @@ String _esc(String s) => s
 String hybridRuntimeScript(
   List<String> pythonBlocks, {
   required String relayToken,
+  bool wrapInScriptTag = true,
 }) {
   final encoded = _jsonList(pythonBlocks);
   final tokenJs = jsonEncode(relayToken);
-  return '''
-<script>
+  // UserScript.source expects raw JS (no <script> wrapper); HTML delivery
+  // still uses the wrapped form by default.
+  return '${wrapInScriptTag ? '<script>' : ''}'
+      '''
 (function(){
   var blocks = $encoded;
   var relaySession = $tokenJs;
@@ -134,7 +137,7 @@ String hybridRuntimeScript(
     }
   };
 })();
-</script>''';
+${wrapInScriptTag ? '</script>' : ''}''';
 }
 
 String _jsonList(List<String> items) {

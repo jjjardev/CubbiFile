@@ -221,9 +221,13 @@ measured advantage over the copy-paste flow is claimed yet.
   redaction, BYOK stalled-body timeout, Improve row-content verification,
   Convert prompt SQL/header consistency, journal approval/hash restore,
   denied-capability re-ask, snapshot prune-on-failure order, backup
-  `tagBytes` AAD, and UI dialog/navigation coherence. Verification:
-  `flutter analyze` 0 issues, `flutter test` 187/187 passed,
-  `flutter build apk --debug` succeeded. No Android device was attached
+  `tagBytes` AAD, and UI dialog/navigation coherence. A five-agent
+  independent verification sweep then caught and fixed four follow-ups:
+  hybrid runtime passed as raw JS to `UserScript.source`, `wss://` query
+  tokens in console logs, v1.0.0 `.bak` legacy-AAD compatibility, and
+  two under-asserting tests. Verification: `flutter analyze` 0 issues,
+  `flutter test` 190/190 passed, `flutter build apk --debug` succeeded.
+  No Android device was attached
   (`adb devices` empty), so no `uitap.py` receipts were captured this
   round.
 - Deferred from the refactor (no scope growth without an Oracle
